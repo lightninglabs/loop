@@ -66,15 +66,15 @@ for a release using the following commands:
 
 ```bash
 $ go version
-go version go1.27.3 linux/amd64
-$ go install golang.org/dl/go1.27.3@latest
-$ go1.27.3 download
-Unpacking /home/user/sdk/go1.27.3/go1.27.3.linux-amd64.tar.gz ...
-Success. You may now run 'go1.27.3'
-$ go1.27.3 version
-go version go1.27.3 linux/amd64
+go version go1.27.5 linux/amd64
+$ go install golang.org/dl/go1.27.5@latest
+$ go1.27.5 download
+Unpacking /home/user/sdk/go1.27.5/go1.27.5.linux-amd64.tar.gz ...
+Success. You may now run 'go1.27.5'
+$ go1.27.5 version
+go version go1.27.5 linux/amd64
 
-$ GO_CMD=/home/user/go/bin/go1.27.3 ./release.sh v0.32.1
+$ GO_CMD=/home/user/go/bin/go1.27.5 ./release.sh v0.32.1
 ```
 
 On MacOS, you will need to install GNU tar and GNU gzip, which can be done with

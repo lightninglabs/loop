@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
+	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/btcsuite/btcwallet/waddrmgr"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/loop/loopdb"
@@ -89,7 +89,7 @@ func (w *addressListWallet) RawClientWithMacAuth(ctx context.Context) (
 
 // ImportTaprootScript records a successful wallet import.
 func (w *addressListWallet) ImportTaprootScript(_ context.Context,
-	_ *waddrmgr.Tapscript) (btcutil.Address, error) {
+	_ *waddrmgr.Tapscript) (btcaddr.Address, error) {
 
 	w.imports++
 	return nil, nil
@@ -146,7 +146,7 @@ func (s *addressListStore) GetMaxStaticAddressHtlcKeyIndex(context.Context,
 // ImportTaprootScript signals entry, waits for release or cancellation, and
 // returns the configured import result.
 func (w *blockingImportWallet) ImportTaprootScript(ctx context.Context,
-	_ *waddrmgr.Tapscript) (btcutil.Address, error) {
+	_ *waddrmgr.Tapscript) (btcaddr.Address, error) {
 
 	if w.started != nil {
 		close(w.started)
@@ -381,7 +381,7 @@ func TestLoadActiveAddressesUsesSingleWalletRead(t *testing.T) {
 			keyBytes[btcec.PrivKeyBytesLen-4:], uint32(i+1),
 		)
 		_, pubKey := btcec.PrivKeyFromBytes(keyBytes)
-		addr, err := btcutil.NewAddressTaproot(
+		addr, err := btcaddr.NewAddressTaproot(
 			schnorr.SerializePubKey(pubKey),
 			&chaincfg.RegressionNetParams,
 		)
@@ -446,7 +446,7 @@ func BenchmarkLoadActiveAddresses(b *testing.B) {
 					keyBytes[btcec.PrivKeyBytesLen-4:], uint32(i+1),
 				)
 				_, pubKey := btcec.PrivKeyFromBytes(keyBytes)
-				addr, err := btcutil.NewAddressTaproot(
+				addr, err := btcaddr.NewAddressTaproot(
 					schnorr.SerializePubKey(pubKey),
 					&chaincfg.RegressionNetParams,
 				)
@@ -764,7 +764,7 @@ func TestNewAddressAcceptsMaxCSVExpiry(t *testing.T) {
 // GenerateExpectedTaprootAddress generates the expected taproot address that
 // the predefined parameters are supposed to generate.
 func GenerateExpectedTaprootAddress(t *ManagerTestContext) (
-	*btcutil.AddressTaproot, error) {
+	*btcaddr.AddressTaproot, error) {
 
 	keyIndex := int32(1)
 	_, pubKey := test.CreateKey(keyIndex)
@@ -785,7 +785,7 @@ func GenerateExpectedTaprootAddress(t *ManagerTestContext) (
 		return nil, err
 	}
 
-	return btcutil.NewAddressTaproot(
+	return btcaddr.NewAddressTaproot(
 		schnorr.SerializePubKey(staticAddress.TaprootKey),
 		t.manager.cfg.ChainParams,
 	)

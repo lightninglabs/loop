@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
-	"github.com/btcsuite/btcd/wire"
+	btcaddr "github.com/btcsuite/btcd/address/v2"
+	"github.com/btcsuite/btcd/btcutil/v2"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/staticaddr/address"
 	"github.com/lightninglabs/loop/staticaddr/deposit"
@@ -67,7 +68,7 @@ func TestMultiAddressPersistenceRecovery(t *testing.T) {
 
 	_, htlcClientKey := test.CreateKey(21)
 	_, htlcServerKey := test.CreateKey(22)
-	timeoutAddr, err := btcutil.NewAddressWitnessPubKeyHash(
+	timeoutAddr, err := btcaddr.NewAddressWitnessPubKeyHash(
 		make([]byte, 20), &chaincfg.RegressionNetParams,
 	)
 	require.NoError(t, err)

@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/btcsuite/btcd/btcutil"
+	btcaddr "github.com/btcsuite/btcd/address/v2"
+	"github.com/btcsuite/btcd/btcutil/v2"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/loop"
 	"github.com/lightninglabs/loop/labels"
@@ -28,7 +29,7 @@ type countingWalletKit struct {
 
 // NextAddr derives a wallet address and counts it.
 func (w *countingWalletKit) NextAddr(ctx context.Context, account string,
-	addrType walletrpc.AddressType, change bool) (btcutil.Address, error) {
+	addrType walletrpc.AddressType, change bool) (btcaddr.Address, error) {
 
 	w.addrs.Add(1)
 

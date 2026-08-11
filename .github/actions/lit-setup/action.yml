@@ -21,6 +21,10 @@ runs:
         go mod edit -replace=github.com/lightninglabs/loop=../
         go mod edit -replace=github.com/lightninglabs/loop/looprpc=../looprpc
         go mod edit -replace=github.com/lightninglabs/loop/swapserverrpc=../swapserverrpc
+        lnd_module=github.com/lightningnetwork/lnd
+        lnd_version=$(cd .. && go list -m -f '{{with .Replace}}{{.Version}}{{else}}{{.Version}}{{end}}' "$lnd_module")
+        go mod edit -replace="$lnd_module=$lnd_module@$lnd_version"
+        go mod edit -dropreplace=github.com/lightningnetwork/lnd/sqldb
         go mod tidy
       shell: bash
 
