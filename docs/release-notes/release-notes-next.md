@@ -6,6 +6,11 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### Breaking Changes
 
+* Loop now uses the btcd v2 modules. Projects compiling against Loop's
+  exported Go APIs must migrate address, transaction, and related types to the
+  corresponding btcd v2 packages.
+  [PR #1199](https://github.com/lightninglabs/loop/pull/1199)
+
 #### Bug Fixes
 
 * Autoloop no longer counts a Loop In whose invoice has been paid towards the

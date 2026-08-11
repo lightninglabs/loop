@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/btcsuite/btcd/btcutil"
+	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcwallet/waddrmgr"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/loop/swap"
@@ -35,7 +35,7 @@ func (w *changeActivationWallet) DeriveNextKey(ctx context.Context,
 
 // ImportTaprootScript records an import and can fail it before wallet changes.
 func (w *changeActivationWallet) ImportTaprootScript(ctx context.Context,
-	tapscript *waddrmgr.Tapscript) (btcutil.Address, error) {
+	tapscript *waddrmgr.Tapscript) (btcaddr.Address, error) {
 
 	w.imports++
 	if w.importErr != nil {

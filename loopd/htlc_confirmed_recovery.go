@@ -5,10 +5,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
-	"github.com/btcsuite/btcd/wire"
+	btcaddr "github.com/btcsuite/btcd/address/v2"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightninglabs/loop/swapserverrpc"
@@ -172,7 +172,7 @@ func (m *htlcConfirmedRecoveryManager) notifiedLoopOutHash(
 		return lntypes.Hash{}, fmt.Errorf("bad swap hash: %w", err)
 	}
 
-	htlcAddr, err := btcutil.DecodeAddress(htlcAddress, m.chainParams)
+	htlcAddr, err := btcaddr.DecodeAddress(htlcAddress, m.chainParams)
 	if err != nil {
 		return lntypes.Hash{}, fmt.Errorf("bad HTLC address: %w", err)
 	}

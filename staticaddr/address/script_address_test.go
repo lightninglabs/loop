@@ -3,8 +3,8 @@ package address
 import (
 	"testing"
 
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/lightninglabs/loop/test"
 	"github.com/stretchr/testify/require"
 )
