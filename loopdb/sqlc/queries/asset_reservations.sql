@@ -48,3 +48,31 @@ INSERT INTO asset_reservation_updates (
 SELECT * FROM asset_reservation_updates
 WHERE reservation_id = sqlc.arg('reservation_id')
 ORDER BY id;
+
+-- name: UpdateAssetReservationPurchase :execrows
+UPDATE asset_reservations SET
+    fee = sqlc.arg('fee'),
+    csv_delay = sqlc.arg('csv_delay'),
+    required_confirmations = sqlc.arg('required_confirmations'),
+    execution_delta = sqlc.arg('execution_delta'),
+    quote = sqlc.narg('quote'),
+    max_route_fee_msat = sqlc.arg('max_route_fee_msat'),
+    main_probe = sqlc.arg('main_probe'),
+    probes_checked_at = sqlc.narg('probes_checked_at'),
+    prepay_route_fee_msat = sqlc.arg('prepay_route_fee_msat'),
+    main_route_fee_msat = sqlc.arg('main_route_fee_msat'),
+    payment_hash = sqlc.narg('payment_hash'),
+    paying_node_key = sqlc.narg('paying_node_key'),
+    payment_request = sqlc.narg('payment_request'),
+    payment_result = sqlc.narg('payment_result'),
+    funding_outpoint = sqlc.narg('funding_outpoint'),
+    confirmation_height = sqlc.arg('confirmation_height'),
+    prepay_credit = sqlc.arg('prepay_credit'),
+    deposit_proof = sqlc.narg('deposit_proof'),
+    skip_probe = sqlc.arg('skip_probe'),
+    probe_node_key = sqlc.narg('probe_node_key'),
+    probe_request = sqlc.narg('probe_request'),
+    probe_result = sqlc.narg('probe_result'),
+    probe_deadline = sqlc.narg('probe_deadline'),
+    probe_fee_known = sqlc.arg('probe_fee_known')
+WHERE reservation_id = sqlc.arg('reservation_id');
