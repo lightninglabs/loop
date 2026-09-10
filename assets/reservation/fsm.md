@@ -69,7 +69,11 @@ Server status is only a delivery hint. A paid purchase keeps waiting for
 delivery, but it notifies the operator once per live FSM when no delivery
 arrives within `DeliveryAlertDelay` of prepay settlement, or as soon as the
 server reports it `EXPIRED` or `NEED_ADMIN`. Waiting continues afterward, so a
-late delivery still completes the purchase. Verify the full exported proof with
+late delivery still completes the purchase. Before asking tapd, compare the
+proof's anchor block with the local node's block at that height. tapd reports
+an unverifiable proof and an invalid one alike, so a node that has not reached
+the anchor block yet retries instead of parking a paid purchase; a different
+block at that height is definitive. Verify the full exported proof with
 tapd and the shared deposit kit, then check exact output, local keys, amount,
 three required confirmations, known spends, and the original CSV clock.
 Spend and expiry tracking follow Instant Out's LND notifications. Recovery
