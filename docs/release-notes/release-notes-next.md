@@ -10,6 +10,14 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   `loop_out_htlc_confirmations` liquidity parameter, from 1 to 6
   confirmations. The default stays at 1 confirmation.
 
+* Experimental clients can quote and purchase an on-chain asset reservation,
+  verify its funding proof against the agreed CSV contract, and resume a
+  pending purchase after restarting. Buyers can request an exact issuance or
+  a fungible asset group and verify both quoted issuances before payment.
+  A reorg that invalidates a delivered proof withdraws its readiness and
+  advertised deadlines. Delivery uses the execution cutoff without an
+  additional minimum usable-window term.
+
 * Share asset deposit, reservation and CSV/CLTV HTLC contracts through
   `swapkit`, with transfer, signing, proof and recovery helpers backed by
   `github.com/lightninglabs/tap-sdk` at `cdc9e4898acd`. New on-chain
