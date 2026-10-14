@@ -53,3 +53,38 @@ func TestLoopInClaimOwnership(t *testing.T) {
 	require.NoError(t, m.ReleaseDepositsForSwap(t.Context(), deposits, a))
 	require.Equal(t, Withdrawing, d.GetState())
 }
+
+// TestClaimHtlcTimeoutDepositsClearsRecoveredTimeout checks that a restored
+// timeout deposit that already has the claiming swap's hash gets a known owner
+// after the claim.
+func TestClaimHtlcTimeoutDepositsClearsRecoveredTimeout(t *testing.T) {
+	h := newManagerTestContext(t)
+	m := h.manager
+	params, err := h.mockAddressManager.GetStaticAddressParameters(
+		t.Context(),
+	)
+	require.NoError(t, err)
+	a := lntypes.Hash{1}
+	d := &Deposit{
+		Hash:          chainhash.Hash{32},
+		AddressParams: params,
+		SwapHash:      new(a),
+	}
+	d.SetState(SweepHtlcTimeout)
+	d.recoveredTimeout = true
+	sm, err := NewFSM(t.Context(), d, m.cfg, m.finalizedDepositChan, true)
+	require.NoError(t, err)
+	m.activeDeposits[d.OutPoint] = sm
+	m.deposits[d.OutPoint] = d
+
+	// After a restart the owner of the timeout is unknown.
+	_, known := m.GetLoopInClaim(d.OutPoint)
+	require.False(t, known)
+
+	require.NoError(t, m.ClaimHtlcTimeoutDeposits(
+		t.Context(), []*Deposit{d}, a,
+	))
+	owner, known := m.GetLoopInClaim(d.OutPoint)
+	require.True(t, known)
+	require.Equal(t, a, owner)
+}

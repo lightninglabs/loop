@@ -1321,11 +1321,79 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 		deposit.SweepHtlcTimeout,
 	)
 
+	// htlcSpendsDeposits is set once the swap's own htlc tx confirmed. A
+	// confirmation inferred from a timeout lock doesn't set it, so the
+	// deposits are only mapped to the swap after its htlc tx was seen.
+	htlcSpendsDeposits := false
+
+	// mapDepositsToSwap maps the swap's deposits to the swap, in memory
+	// and in the store, if its own htlc tx spent them. It is only called
+	// once they are locked for its htlc timeout sweep, so that a deposit
+	// another swap completed with stays with that swap.
+	mapDepositsToSwap := func(reason string) error {
+		if !htlcSpendsDeposits {
+			f.Warnf("no confirmed htlc tx is known to spend the " +
+				"deposits of the swap, not mapping them to " +
+				"the swap")
+
+			return nil
+		}
+
+		depositsToSwap := make(
+			map[deposit.ID]lntypes.Hash, len(f.loopIn.Deposits),
+		)
+		claimed := make(
+			[]*deposit.Deposit, 0, len(f.loopIn.Deposits),
+		)
+		for _, d := range f.loopIn.Deposits {
+			if d != nil {
+				depositsToSwap[d.ID] = f.loopIn.SwapHash
+				claimed = append(claimed, d)
+			}
+		}
+
+		// Another swap may have locked the deposits in the meantime.
+		// Make this swap their in-memory owner too, so that the other
+		// swap isn't taken for the owner of this htlc timeout sweep.
+		err := f.cfg.DepositManager.ClaimHtlcTimeoutDeposits(
+			ctx, claimed, f.loopIn.SwapHash,
+		)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
+			return fmt.Errorf("unable to claim deposits for the "+
+				"swap after %s: %w", reason, err)
+		}
+
+		err = f.cfg.Store.BatchMapDepositsToSwapHashes(
+			ctx, depositsToSwap,
+		)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
+			return fmt.Errorf("unable to map deposits to the swap "+
+				"after %s: %w", reason, err)
+		}
+
+		return nil
+	}
+
 	// transitionDepositsToHtlcTimeout locks deposits into timeout sweeping once
 	// the HTLC is confirmed and the invoice cannot be paid.
 	transitionDepositsToHtlcTimeout := func(reason string) error {
 		if depositsLockedForHtlcTimeout ||
 			depositsInState(deposit.SweepHtlcTimeout) {
+
+			// Map them again, in case loopd stopped between locking
+			// and mapping them.
+			err := mapDepositsToSwap(reason)
+			if err != nil {
+				return err
+			}
 
 			depositsLockedForHtlcTimeout = true
 			return nil
@@ -1335,6 +1403,11 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 			[]*deposit.Deposit, 0, len(f.loopIn.Deposits),
 		)
 		for _, d := range f.loopIn.Deposits {
+			if d == nil {
+				return fmt.Errorf("nil deposit in swap %v",
+					f.loopIn.SwapHash)
+			}
+
 			if depositInState(d, deposit.SweepHtlcTimeout) {
 				continue
 			}
@@ -1359,19 +1432,20 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 			// The transition can return an error after every deposit
 			// already reached the target state. Treat that as
 			// success, but never advance with a partial transition.
-			if depositsInState(deposit.SweepHtlcTimeout) {
-				depositsLockedForHtlcTimeout = true
-
-				return nil
+			if !depositsInState(deposit.SweepHtlcTimeout) {
+				return fmt.Errorf("unable to transition deposits "+
+					"to the htlc timeout sweeping state after "+
+					"%s: %w", reason, transitionErr)
 			}
-
-			return fmt.Errorf("unable to transition deposits to the htlc "+
-				"timeout sweeping state after %s: %w",
-				reason, transitionErr)
 		}
 		if !depositsInState(deposit.SweepHtlcTimeout) {
 			return fmt.Errorf("not all deposits reached the htlc timeout "+
 				"sweeping state after %s", reason)
+		}
+
+		err = mapDepositsToSwap(reason)
+		if err != nil {
+			return err
 		}
 
 		depositsLockedForHtlcTimeout = true
@@ -1657,6 +1731,7 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 			f.Infof("htlc tx confirmed")
 
 			htlcConfirmed = true
+			htlcSpendsDeposits = true
 			if invoiceCanceledForNonPayment {
 				err = transitionDepositsToHtlcTimeout(
 					"htlc confirmation after invoice cancellation",
@@ -1677,6 +1752,7 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 			// A previous confirmation may no longer be valid if the
 			// subscription failed, so reset and wait for a fresh one.
 			htlcConfirmed = false
+			htlcSpendsDeposits = false
 
 			// Re-register for htlc confirmation.
 			htlcConfChan, htlcErrConfChan, err = registerHtlcConf()
@@ -1699,6 +1775,7 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 			// is dropped.
 			htlcConfirmed = false
 			htlcTxid = nil
+			htlcSpendsDeposits = false
 
 			htlcConfChan, htlcErrConfChan, err = registerHtlcConf()
 			if err != nil {
@@ -1770,6 +1847,7 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 				"deposit spend again")
 
 			htlcConfirmed = false
+			htlcSpendsDeposits = false
 			htlcTxid = nil
 
 			err = registerDepositSpend()
