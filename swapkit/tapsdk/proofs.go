@@ -3,6 +3,7 @@ package tapsdk
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 
 	"github.com/btcsuite/btcd/chainhash/v2"
 	"github.com/btcsuite/btcd/psbt/v2"
@@ -14,6 +15,7 @@ import (
 	sdk "github.com/lightninglabs/tap-sdk"
 	"github.com/lightninglabs/taproot-assets/commitment"
 	"github.com/lightninglabs/taproot-assets/proof"
+	"github.com/lightninglabs/taproot-assets/tappsbt"
 )
 
 // LastProof decodes the final transition in a native asset proof file.
@@ -141,6 +143,85 @@ func EncodePSBT(p *psbt.Packet) ([]byte, error) {
 // MaxPackageBytes bounds native JSON package decoding, including base64 proof
 // files and PSBTs. The encoded package must fit before signing and on recovery.
 const MaxPackageBytes = 2 * assetpolicy.MaxProvenanceBytes
+
+// DecodePackage bounds decoding and checks native integrity and signing policy.
+func DecodePackage(raw []byte) (*sdk.CustomAnchorTransferPackage, error) {
+	// SDK v1 envelope pieces are magic, schema version and payload length.
+	const headerSize = len("TAPCAPKG") + 2 + 4
+	if len(raw) <= headerSize || len(raw) > MaxPackageBytes {
+		return nil, swapkit.ErrInvalid
+	}
+	var peer struct {
+		Active  [][]byte `json:"active_virtual_psbts"`
+		Passive [][]byte `json:"passive_virtual_psbts"`
+	}
+	if err := json.Unmarshal(raw[headerSize:], &peer); err != nil {
+		return nil, swapkit.ErrInvalid
+	}
+
+	if !validPacketVersions(peer.Active) ||
+		!validPacketVersions(peer.Passive) {
+
+		return nil, swapkit.ErrInvalid
+	}
+
+	var pkg sdk.CustomAnchorTransferPackage
+	if err := pkg.UnmarshalBinary(raw); err != nil {
+		return nil, err
+	}
+	if err := CheckSigningPolicy(&pkg); err != nil {
+		return nil, err
+	}
+	return &pkg, nil
+}
+
+// validPacketVersions checks the encoded version before SDK decoding.
+// TODO: Remove this check once the pinned Taproot Assets decoder enforces
+// a one-byte virtual packet version.
+func validPacketVersions(packets [][]byte) bool {
+	key := tappsbt.PsbtKeyTypeGlobalTapPsbtVersion
+	for _, raw := range packets {
+		packet, err := DecodePSBT(raw)
+		if err != nil {
+			return false
+		}
+		for _, field := range packet.Unknowns {
+			if bytes.HasPrefix(field.Key, key) && len(field.Value) != 1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// DecodeFinalPackage also verifies the complete Bitcoin witness.
+func DecodeFinalPackage(raw []byte) (*sdk.CustomAnchorTransferPackage, error) {
+	pkg, err := DecodePackage(raw)
+	if err != nil {
+		return nil, err
+	}
+	return pkg.WithFinalAnchorPSBT(pkg.AnchorPsbt)
+}
+
+// BindFinalPackage accepts only the approved transfer's finalized witness.
+// The SDK committed digest binds transaction metadata and signing policy.
+func BindFinalPackage(approved *sdk.CustomAnchorTransferPackage,
+	raw []byte) (*sdk.CustomAnchorTransferPackage, error) {
+
+	if err := CheckSigningPolicy(approved); err != nil {
+		return nil, err
+	}
+	proposed, err := DecodePackage(raw)
+	if err != nil {
+		return nil, err
+	}
+	if proposed.CommittedPackageDigest !=
+		approved.CommittedPackageDigest {
+
+		return nil, swapkit.ErrInvalid
+	}
+	return approved.WithFinalAnchorPSBT(proposed.AnchorPsbt)
+}
 
 // importProof restores lineage missing from tapd's exact-output proof archive.
 func importProof(ctx context.Context, wallet *sdk.Wallet, raw []byte) error {
