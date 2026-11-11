@@ -4,6 +4,23 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### New Features
 
+* Share asset deposit, reservation and CSV/CLTV HTLC contracts through
+  `swapkit`, with transfer, signing, proof and recovery helpers backed by
+  `github.com/lightninglabs/tap-sdk` v0.1.1 and Taproot Assets v0.8.9. New on-chain
+  asset swaps require tapd v0.8.9 or later. Shared helpers also authenticate
+  group issuance evidence and register issuance metadata before verification.
+
+* The asset Loop In fallback HTLC transaction built by `swapkit/tapsdk` no
+  longer fixes its fee when the swap is signed. It is now a zero-fee version 3
+  transaction with a pay-to-anchor output, so its publisher sets the fee at
+  broadcast time with a child transaction and submits both as one package.
+
+* Add `tapsdk.HTLCRequest` and `tapsdk.ValidateHTLCPackage`, which build and
+  validate that zero-fee pay-to-anchor HTLC transaction for either direction:
+  from a client deposit for asset Loop In, or from a server reservation for
+  asset Loop Out. The validator takes the fee the validating party needs for
+  its own later claim or refund and rejects an HTLC that can't pay it.
+
 #### Breaking Changes
 
 #### Bug Fixes
@@ -25,6 +42,11 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   `ListStaticAddresses` RPC does the same when `state_filter` is set, so a
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
+
+* Harden the shared `swapkit` adapter against hostile peer input: bind a
+  recovery fallback to the authenticated deposit before co-signing, verify a
+  caller-provided asset witness before declaring it, recognize annex spends,
+  and report a reorg during outcome verification as retryable.
 
 #### Maintenance
 
