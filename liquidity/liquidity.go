@@ -667,7 +667,12 @@ type easyAutoloopPlan struct {
 // dispatchBestEasyAutoloopSwap tries to dispatch a swap to bring the total
 // local balance back to the target.
 func (m *Manager) dispatchBestEasyAutoloopSwap(ctx context.Context) error {
-	plan, err := m.planEasyAutoloopSwap(ctx, m.params, nil)
+	// Plan the target and the swap size limits from one copy of the
+	// parameters, taken under the lock, so that a change to them during
+	// the pass cannot mix the old target with the new limits.
+	params := m.GetParameters()
+
+	plan, err := m.planEasyAutoloopSwap(ctx, params, nil)
 	if err != nil {
 		return err
 	}
@@ -822,9 +827,11 @@ func (m *Manager) planEasyAutoloopSwap(ctx context.Context,
 		return noSwap(ReasonLiquidityOk, nil)
 	}
 
-	restrictions, err := m.cfg.Restrictions(
-		ctx, swap.TypeOut, getInitiator(params),
-	)
+	// Get the restrictions placed on swaps by the server, narrowed by the
+	// swap size limits that the client has set. A client minimum above the
+	// server's makes easy autoloop wait for a larger excess, so that it
+	// swaps less often.
+	restrictions, err := m.getSwapRestrictions(ctx, swap.TypeOut, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1252,12 +1259,14 @@ func (m *Manager) suggestSwaps(ctx context.Context, includeEasy bool) (
 	}
 
 	// Get restrictions placed on swaps by the server.
-	outRestrictions, err := m.getSwapRestrictions(ctx, swap.TypeOut)
+	outRestrictions, err := m.getSwapRestrictions(
+		ctx, swap.TypeOut, m.params,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	inRestrictions, err := m.getSwapRestrictions(ctx, swap.TypeIn)
+	inRestrictions, err := m.getSwapRestrictions(ctx, swap.TypeIn, m.params)
 	if err != nil {
 		return nil, err
 	}
@@ -1650,12 +1659,14 @@ func (m *Manager) suggestSwap(ctx context.Context, traffic *swapTraffic,
 // getSwapRestrictions queries the server for its latest swap size restrictions,
 // validates client restrictions (if present) against these values and merges
 // the client's custom requirements with the server's limits to produce a single
-// set of limitations for our swap.
-func (m *Manager) getSwapRestrictions(ctx context.Context, swapType swap.Type) (
-	*Restrictions, error) {
+// set of limitations for our swap. The client's limits and the initiator are
+// taken from the parameters provided, so that a caller plans with one set of
+// parameters throughout.
+func (m *Manager) getSwapRestrictions(ctx context.Context, swapType swap.Type,
+	params Parameters) (*Restrictions, error) {
 
 	restrictions, err := m.cfg.Restrictions(
-		ctx, swapType, getInitiator(m.params),
+		ctx, swapType, getInitiator(params),
 	)
 	if err != nil {
 		return nil, err
@@ -1664,21 +1675,21 @@ func (m *Manager) getSwapRestrictions(ctx context.Context, swapType swap.Type) (
 	// It is possible that the server has updated its restrictions since
 	// we validated our client restrictions, so we validate again to ensure
 	// that our restrictions are within the server's bounds.
-	err = validateRestrictions(restrictions, &m.params.ClientRestrictions)
+	err = validateRestrictions(restrictions, &params.ClientRestrictions)
 	if err != nil {
 		return nil, err
 	}
 
 	// If our minimum is more than the server's minimum, we set it.
-	if m.params.ClientRestrictions.Minimum > restrictions.Minimum {
-		restrictions.Minimum = m.params.ClientRestrictions.Minimum
+	if params.ClientRestrictions.Minimum > restrictions.Minimum {
+		restrictions.Minimum = params.ClientRestrictions.Minimum
 	}
 
 	// If our maximum set and is less than the server's maximum, we set it.
-	if m.params.ClientRestrictions.Maximum != 0 &&
-		m.params.ClientRestrictions.Maximum < restrictions.Maximum {
+	if params.ClientRestrictions.Maximum != 0 &&
+		params.ClientRestrictions.Maximum < restrictions.Maximum {
 
-		restrictions.Maximum = m.params.ClientRestrictions.Maximum
+		restrictions.Maximum = params.ClientRestrictions.Maximum
 	}
 
 	return restrictions, nil

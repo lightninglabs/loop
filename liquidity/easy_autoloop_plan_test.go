@@ -145,6 +145,37 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 			reason: ReasonLiquidityOk,
 		},
 		{
+			// The server would allow a swap of 5000, but the client
+			// asks for larger swaps.
+			name: "excess below client minimum",
+			setParams: func(params *Parameters) {
+				params.ClientRestrictions.Minimum = 6000
+			},
+			reason: ReasonBelowMinimum,
+		},
+		{
+			name: "excess clamped to client maximum",
+			setParams: func(params *Parameters) {
+				params.ClientRestrictions.Maximum = 3000
+			},
+			amount:  3000,
+			channel: chanID1.ToUint64(),
+		},
+		{
+			// A client minimum above the first channel's balance
+			// leaves no channel that can make the swap.
+			name: "channels below client minimum",
+			setParams: func(params *Parameters) {
+				params.EasyAutoloopTarget = 5000
+				params.ClientRestrictions.Minimum = 9500
+			},
+			reason: ReasonNoEligibleChannel,
+			skipped: map[lnwire.ShortChannelID]Reason{
+				chanID1: ReasonBelowMinimum,
+				chanID2: ReasonBelowMinimum,
+			},
+		},
+		{
 			name: "no active channel",
 			channels: []lndclient.ChannelInfo{
 				inactive1, inactive2,
@@ -279,6 +310,14 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 				WalletKitClient: lnd.WalletKit,
 			}
 			lnd.WalletKit = wallet
+
+			// The client's limits are applied to the restrictions
+			// that the server returns, so each test gets its own.
+			cfg.Restrictions = func(context.Context, swap.Type,
+				string) (*Restrictions, error) {
+
+				return NewRestrictions(1, 10000), nil
+			}
 
 			lnd.Channels = testCase.channels
 			if lnd.Channels == nil {
@@ -504,4 +543,88 @@ func TestSuggestEasyAutoloopStickyWorker(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ReasonNone, actual.EasyAutoloopReason)
 	require.Len(t, actual.OutSwaps, 1)
+}
+
+// TestEasyAutoloopTickParamsChange tests that the easy autoloop tick plans
+// with one copy of the parameters. A change to the target and the swap size
+// limits during the tick must not mix the old target with the new limits.
+func TestEasyAutoloopTickParamsChange(t *testing.T) {
+	t.Parallel()
+
+	cfg, lnd := newTestConfig()
+
+	// The swap is not made, so that the sticky loop out stops at once.
+	amounts := make(chan btcutil.Amount, 1)
+	cfg.LoopOut = func(_ context.Context, req *loop.OutRequest) (
+		*loop.LoopOutSwapInfo, error) {
+
+		amounts <- req.Amount
+
+		return nil, errors.New("swap not made")
+	}
+
+	lnd.Channels = []lndclient.ChannelInfo{{
+		Active:       true,
+		ChannelID:    chanID1.ToUint64(),
+		PubKeyBytes:  peer1,
+		LocalBalance: 10000,
+		Capacity:     20000,
+	}}
+
+	// With these parameters, easy autoloop swaps 2500, its maximum.
+	params := defaultParameters
+	params.AutoloopBudgetLastRefresh = testBudgetStart
+	params.EasyAutoloop = true
+	params.EasyAutoloopTarget = 6000
+	params.FeeLimit = defaultFeePortion()
+	params.ClientRestrictions = Restrictions{Maximum: 2500}
+
+	// Leave a slot for the last plan below while the sticky loop out of
+	// the tick may still hold one.
+	params.MaxAutoInFlight = 2
+
+	// These leave nothing to swap. The old target with the new maximum
+	// would swap 4000.
+	changed := params
+	changed.EasyAutoloopTarget = 10000
+	changed.ClientRestrictions = Restrictions{Maximum: 8000}
+
+	manager := NewManager(cfg)
+	require.NoError(t, manager.setParameters(t.Context(), params))
+
+	// Change the parameters while the tick asks the server for its
+	// limits, after it has started planning.
+	var swapped atomic.Bool
+	cfg.Restrictions = func(context.Context, swap.Type, string) (
+		*Restrictions, error) {
+
+		if !swapped.Swap(true) {
+			manager.paramsLock.Lock()
+			manager.params = changed
+			manager.paramsLock.Unlock()
+		}
+
+		// Return new restrictions, because the manager narrows
+		// them by the client's limits.
+		return NewRestrictions(1, 10000), nil
+	}
+
+	require.NoError(t, manager.dispatchBestEasyAutoloopSwap(t.Context()))
+	require.True(t, swapped.Load())
+
+	select {
+	case amount := <-amounts:
+		require.Equal(t, btcutil.Amount(2500), amount)
+
+	case <-time.After(time.Second * 5):
+		t.Fatal("no swap dispatched")
+	}
+
+	// The next tick plans with the new parameters, and swaps nothing.
+	plan, err := manager.planEasyAutoloopSwap(
+		t.Context(), manager.GetParameters(), nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, ReasonLiquidityOk, plan.reason)
+	require.Nil(t, plan.swap)
 }
