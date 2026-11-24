@@ -63,6 +63,10 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 		inactive1 = easyChannel1
 		inactive2 = easyChannel2
 
+		// smallChannel2 is the second channel with only 300 sats of
+		// local balance.
+		smallChannel2 = easyChannel2
+
 		// pendingAutoloop is an autoloop swap in flight that may pay up
 		// to 1000 sats in miner fees, which the budget holds for it.
 		pendingAutoloop = &loopdb.LoopOut{
@@ -98,6 +102,7 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 
 	inactive1.Active = false
 	inactive2.Active = false
+	smallChannel2.LocalBalance = 300
 
 	tests := []struct {
 		name string
@@ -266,6 +271,109 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 			setParams: func(params *Parameters) {
 				params.AutoFeeBudget = 500
 				params.AutoFeeRefreshPeriod = time.Minute
+			},
+			amount:  5000,
+			channel: chanID1.ToUint64(),
+		},
+		{
+			// The budget of 50 sats only covers the 2% fee limit of
+			// a swap of up to 2549, as the fee limit rounds down, so
+			// the swap is capped to that.
+			name: "swap capped to remaining budget",
+			setParams: func(params *Parameters) {
+				params.AutoFeeBudget = 50
+			},
+			amount:  2549,
+			channel: chanID1.ToUint64(),
+		},
+		{
+			// 1000 sats of the budget are spent, so the 50 sats left
+			// cap the swap, not the whole budget.
+			name:     "swap capped after earlier spend",
+			loopOuts: []*loopdb.LoopOut{completedAutoloop},
+			setParams: func(params *Parameters) {
+				params.AutoFeeBudget = 1050
+			},
+			amount:  2549,
+			channel: chanID1.ToUint64(),
+		},
+		{
+			// The fee limit of 100 sats is what is left, so the swap
+			// is not capped.
+			name: "swap fee limit equal to remaining budget",
+			setParams: func(params *Parameters) {
+				params.AutoFeeBudget = 100
+			},
+			amount:  5000,
+			channel: chanID1.ToUint64(),
+		},
+		{
+			// The 7 sats left cap the swap at 399, whose fee limit
+			// of 7 sats leaves nothing for off-chain fees after the
+			// quote's miner and swap fees. The budget is what keeps
+			// the swap from being made, not the fee percentage.
+			name: "capped swap fees over remaining budget",
+			setParams: func(params *Parameters) {
+				params.AutoFeeBudget = 7
+			},
+			reason: ReasonBudgetInsufficient,
+		},
+		{
+			// What is left of the budget only covers a swap below
+			// the client's minimum.
+			name: "capped swap below minimum",
+			setParams: func(params *Parameters) {
+				params.AutoFeeBudget = 50
+				params.ClientRestrictions.Minimum = 3000
+			},
+			reason: ReasonBudgetInsufficient,
+		},
+		{
+			// The excess of 9300 sats has a fee limit over what is
+			// left of the budget, but the only eligible channel can
+			// send 300 sats, whose fee limit of 6 sats fits, so the
+			// swap is not capped. The fee percentage, not the
+			// budget, keeps the swap from being made.
+			name: "channel amount within remaining budget",
+			channels: []lndclient.ChannelInfo{
+				inactive1, smallChannel2,
+			},
+			setParams: func(params *Parameters) {
+				params.EasyAutoloopTarget = 0
+				params.AutoFeeBudget = 50
+			},
+			reason: ReasonFeePPMInsufficient,
+			skipped: map[lnwire.ShortChannelID]Reason{
+				chanID1: ReasonChannelInactive,
+			},
+		},
+		{
+			// With the same budget, a larger fee percentage covers
+			// the fees of the swap that the channel can send.
+			name: "channel amount within budget at larger fee",
+			channels: []lndclient.ChannelInfo{
+				inactive1, smallChannel2,
+			},
+			setParams: func(params *Parameters) {
+				params.EasyAutoloopTarget = 0
+				params.AutoFeeBudget = 50
+				params.FeeLimit = &FeePortion{
+					PartsPerMillion: 30000,
+				}
+			},
+			amount:  300,
+			channel: chanID2.ToUint64(),
+			skipped: map[lnwire.ShortChannelID]Reason{
+				chanID1: ReasonChannelInactive,
+			},
+		},
+		{
+			// The budget covers the fee limit of 100 sats for this
+			// swap, but not the edge-case miner fee that the swap
+			// request allows for, so the swap is not capped.
+			name: "swap fee limit within remaining budget",
+			setParams: func(params *Parameters) {
+				params.AutoFeeBudget = 150
 			},
 			amount:  5000,
 			channel: chanID1.ToUint64(),
