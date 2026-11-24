@@ -40,6 +40,14 @@ limits leave no swap size that the server allows, such as a minimum above the
 server's maximum, easy Autoloop stops with an error until you change them. Easy
 Autoloop for assets still uses the server's limits.
 
+Easy Autoloop for bitcoin caps each swap amount so that the swap's fee limit,
+set with `feepercent`, fits into what is left of your budget, and waits for
+more budget when that leaves less than the minimum swap size. The fee limit
+leaves out the allowance for edge-case miner fees, so a swap that pays such a
+miner fee can still go over the budget. While a swap is in flight, its hold on
+your budget includes that allowance, so the next swap may wait until it
+finishes. Easy Autoloop for assets only checks that some budget is left.
+
 To see what easy Autoloop would do right now without dispatching anything, run
 `loop suggestswaps`. This dry run covers easy Autoloop for bitcoin, not easy
 Autoloop for assets. The output holds the Loop Out that it would make next. If
