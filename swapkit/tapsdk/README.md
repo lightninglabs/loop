@@ -208,7 +208,8 @@ It also takes the fee the party needs for its own later claim or refund, and
 rejects an HTLC whose anchor value can't pay it: the HTLC keeps the funding
 anchor value, which the funder chose, and `RecoveryRequest` takes its fee from
 that value. It does not verify proof history, chain state or timelock
-ordering.
+ordering; use the proof helpers and `swapkit.LoopInTimelocks` or
+`swapkit.LoopOutTimelocks` for those.
 
 `FallbackRequest` and `NewSwap` are the Loop In forms of the same two calls,
 with the terms taken from the offer and the deposit contract.
