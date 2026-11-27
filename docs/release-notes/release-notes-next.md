@@ -10,6 +10,10 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   asset swaps require tapd v0.8.9 or later. Shared helpers also authenticate
   group issuance evidence and register issuance metadata before verification.
 
+* Add `swapkit.LoopInTimelocks` and `swapkit.LoopOutTimelocks`, which check
+  the ordering of deposit, reservation, HTLC and Lightning payment expiries
+  against the current tip before a swap flow pays, signs or reveals a preimage.
+
 * The asset Loop In fallback HTLC transaction built by `swapkit/tapsdk` no
   longer fixes its fee when the swap is signed. It is now a zero-fee version 3
   transaction with a pay-to-anchor output, so its publisher sets the fee at
