@@ -25,6 +25,9 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   asset Loop Out. The validator takes the fee the validating party needs for
   its own later claim or refund and rejects an HTLC that can't pay it.
 
+* Add `tapsdk.ValidateCooperativeSpend`, the funder's check of a cooperative
+  spend of its deposit or reservation before it co-signs.
+
 #### Breaking Changes
 
 #### Bug Fixes
