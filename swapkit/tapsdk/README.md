@@ -211,7 +211,8 @@ It also takes the fee the party needs for its own later claim or refund, and
 rejects an HTLC whose anchor value can't pay it: the HTLC keeps the funding
 anchor value, which the funder chose, and `RecoveryRequest` takes its fee from
 that value. It does not verify proof history, chain state or timelock
-ordering.
+ordering; use the proof helpers and `swapkit.LoopInTimelocks` or
+`swapkit.LoopOutTimelocks` for those.
 
 `FallbackRequest` and `NewSwap` are the Loop In forms of the same two calls,
 with the terms taken from the offer and the deposit contract.
@@ -236,6 +237,11 @@ positive absolute fee in satoshis for its own spend.
 The HTLC uses the complete legacy script key descriptor and has no proof
 courier. The validator checks the agreed funding proof before SDK validation
 and enforces the 16 MiB public RPC bound on incoming packages.
+
+For Loop In, allow for the preimage to appear in the block after the outgoing
+payment expires. For Loop Out, calculate the last safe settlement height with
+`swapkit.SettleDeadline` using the lowest accepted expiry and the LND hold
+invoice cancellation margin.
 
 ## Validation
 
