@@ -7,6 +7,7 @@ import (
 
 	"github.com/btcsuite/btcd/wire"
 	assetpolicy "github.com/lightninglabs/loop/internal/assetpolicy"
+	"github.com/lightninglabs/taproot-assets/address"
 	"github.com/lightninglabs/taproot-assets/proof"
 	"github.com/lightninglabs/taproot-assets/taprpc"
 )
@@ -19,6 +20,15 @@ const (
 	// addition to a maximum-sized proof. This applies only to the proof RPC.
 	maxReservationProofMessageSize = maxReservationProofSize + 1024
 )
+
+// ValidateProofHistory checks the structure and decoding budget of a complete
+// reservation history. It can also check a projected history before funding.
+// The confirmed proof still needs full verification against the chain.
+func ValidateProofHistory(ctx context.Context, file *proof.File,
+	params *address.ChainParams) error {
+
+	return assetpolicy.ValidateProvenance(ctx, file, params)
+}
 
 // VerifyReservationProof binds the terminal asset to the shared deposit script,
 // amount, and outpoint, then verifies its full history with tapd. RPC failures
@@ -47,7 +57,7 @@ func VerifyReservationProof(ctx context.Context, verifier ProofVerifier,
 	if terminal.OutPoint() != outpoint || terminal.BlockHeight == 0 {
 		return nil, ErrInvalidReservation
 	}
-	if err := assetpolicy.ValidateProvenance(ctx, file, kit.params); err != nil {
+	if err := ValidateProofHistory(ctx, file, kit.params); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidReservation, err)
 	}
 	if _, err := kit.TimeoutSpend(terminal, amount); err != nil {

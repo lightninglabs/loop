@@ -92,7 +92,7 @@ func (w *WalletVerifier) Verify(ctx context.Context, r *Reservation,
 	// our own chain view of the anchor block first, so that a node which
 	// has not reached that block yet is retried and not taken for a bad
 	// proof.
-	if err := w.checkAnchorBlock(ctx, raw); err != nil {
+	if err := w.Chain.CheckAnchorBlock(ctx, raw); err != nil {
 		return result, err
 	}
 	terminal, err := VerifyReservationProof(ctx, w.Tap, kit, raw,
@@ -118,11 +118,10 @@ func (w *WalletVerifier) Verify(ctx context.Context, r *Reservation,
 	return result, nil
 }
 
-// checkAnchorBlock compares the proof's anchor block with the local chain. A
+// CheckAnchorBlock compares the proof's anchor block with the local chain. A
 // block the node cannot serve yet is a temporary error. A different block at
 // that height means the proof does not belong to the active chain.
-func (w *WalletVerifier) checkAnchorBlock(ctx context.Context,
-	raw []byte) error {
+func (c *ChainReader) CheckAnchorBlock(ctx context.Context, raw []byte) error {
 
 	if len(raw) == 0 || len(raw) > maxReservationProofSize {
 		return ErrInvalidReservation
@@ -135,9 +134,7 @@ func (w *WalletVerifier) checkAnchorBlock(ctx context.Context,
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidReservation, err)
 	}
-	hash, err := w.Chain.Chain.GetBlockHash(
-		ctx, int64(terminal.BlockHeight),
-	)
+	hash, err := c.Chain.GetBlockHash(ctx, int64(terminal.BlockHeight))
 	if err != nil {
 		return err
 	}
