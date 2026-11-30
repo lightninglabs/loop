@@ -1379,9 +1379,8 @@ type LoopInRequest struct {
 	//response of the GetQuote call.
 	MaxSwapFee int64 `protobuf:"varint,2,opt,name=max_swap_fee,json=maxSwapFee,proto3" json:"max_swap_fee,omitempty"`
 	//
-	//Maximum in on-chain fees that we are willing to spend. If we want to
-	//publish the on-chain htlc and the fee estimate turns out higher than this
-	//value, we cancel the swap.
+	//Maximum acceptable estimated deposit funding fee. LoopIn checks the
+	//estimate before it asks the wallet to fund the deposit.
 	//
 	//max_miner_fee is typically taken from the response of the GetQuote call.
 	MaxMinerFee int64 `protobuf:"varint,3,opt,name=max_miner_fee,json=maxMinerFee,proto3" json:"max_miner_fee,omitempty"`
@@ -1390,8 +1389,8 @@ type LoopInRequest struct {
 	//based on the lowest routing fee for the swap payment from the server.
 	LastHop []byte `protobuf:"bytes,4,opt,name=last_hop,json=lastHop,proto3" json:"last_hop,omitempty"`
 	//
-	//If external_htlc is true, we expect the htlc to be published by an external
-	//actor.
+	//External funding is unsupported here. Use NewStaticAddress, fund it
+	//externally, then call StaticAddressLoopIn.
 	ExternalHtlc bool `protobuf:"varint,5,opt,name=external_htlc,json=externalHtlc,proto3" json:"external_htlc,omitempty"`
 	//
 	//The number of blocks that the on chain htlc should confirm within.
@@ -2707,18 +2706,17 @@ type QuoteRequest struct {
 	//
 	//The amount to swap in satoshis. In the loop-in case this can either be taken
 	//from the connected lnd wallet or coin-selected from static address deposits.
-	//This is controlled by the select_deposits flag. If deposit_outpoints are
-	//specified, the coins are taken out of that.
+	//This is controlled by the auto_select_deposits flag. If deposit_outpoints
+	//are specified, the coins are taken out of that.
 	Amt int64 `protobuf:"varint,1,opt,name=amt,proto3" json:"amt,omitempty"`
 	//
 	//The confirmation target that should be used either for the sweep of the
 	//on-chain HTLC broadcast by the swap server in the case of a Loop Out, or for
-	//the confirmation of the on-chain HTLC broadcast by the swap client in the
-	//case of a Loop In.
+	//confirmation of the new wallet-funded deposit in a Loop In.
 	ConfTarget int32 `protobuf:"varint,2,opt,name=conf_target,json=confTarget,proto3" json:"conf_target,omitempty"`
 	//
-	//If external_htlc is true, we expect the htlc to be published by an external
-	//actor.
+	//Loop-in quotes reject this legacy option. Quote an externally funded
+	//deposit by outpoint once it is available.
 	ExternalHtlc bool `protobuf:"varint,3,opt,name=external_htlc,json=externalHtlc,proto3" json:"external_htlc,omitempty"`
 	//
 	//The latest time (in unix seconds) we allow the server to wait before
@@ -2751,7 +2749,7 @@ type QuoteRequest struct {
 	//be returned in the specified asset.
 	AssetInfo *AssetLoopOutRequest `protobuf:"bytes,9,opt,name=asset_info,json=assetInfo,proto3" json:"asset_info,omitempty"`
 	//
-	//In the legacy loop-in case this field must be set to false.
+	//An amount-only loop-in quote prices one new wallet-funded deposit.
 	//If set to true, the swap amount will be automatically selected from the
 	//static address deposits. If set to true, deposit_outpoints must be empty.
 	//This option only pertains to loop in swaps.
@@ -2878,18 +2876,14 @@ type InQuoteResponse struct {
 	//The fee that the swap server is charging for the swap.
 	SwapFeeSat int64 `protobuf:"varint,1,opt,name=swap_fee_sat,json=swapFeeSat,proto3" json:"swap_fee_sat,omitempty"`
 	//
-	//An estimate of the on-chain fee that needs to be paid to publish the HTLC
-	//If a miner fee of 0 is returned, it means the external_htlc flag was set for
-	//a loop in and the fee estimation was skipped. If a miner fee of -1 is
-	//returned, it means lnd's wallet tried to estimate the fee but was unable to
-	//create a sample estimation transaction because not enough funds are
-	//available. An information message should be shown to the user in this case.
+	//Estimated deposit funding fee for amount-only loop-in quotes. Zero when
+	//spending existing deposits.
 	HtlcPublishFeeSat int64 `protobuf:"varint,3,opt,name=htlc_publish_fee_sat,json=htlcPublishFeeSat,proto3" json:"htlc_publish_fee_sat,omitempty"`
 	//
 	//On-chain cltv expiry delta
 	CltvDelta int32 `protobuf:"varint,5,opt,name=cltv_delta,json=cltvDelta,proto3" json:"cltv_delta,omitempty"`
 	//
-	//The confirmation target to be used to publish the on-chain HTLC.
+	//The confirmation target for the wallet-funded deposit.
 	ConfTarget int32 `protobuf:"varint,6,opt,name=conf_target,json=confTarget,proto3" json:"conf_target,omitempty"`
 	//
 	//If the quote request was for a static address loop in and only contained

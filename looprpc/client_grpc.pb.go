@@ -25,7 +25,7 @@ type SwapClientClient interface {
 	//returned from Monitor().
 	LoopOut(ctx context.Context, in *LoopOutRequest, opts ...grpc.CallOption) (*SwapResponse, error)
 	// loop: `in`
-	//LoopIn initiates a loop in swap with the given parameters. The call
+	//LoopIn funds a new static deposit and swaps its exact output. The call
 	//returns after the swap has been set up with the swap server. From that
 	//point onwards, progress can be tracked via the SwapStatus stream
 	//that is returned from Monitor().
@@ -148,7 +148,8 @@ type SwapClientClient interface {
 	//statistics.
 	GetStaticAddressSummary(ctx context.Context, in *StaticAddressSummaryRequest, opts ...grpc.CallOption) (*StaticAddressSummaryResponse, error)
 	// loop:`static in`
-	//StaticAddressLoopIn initiates a static address loop-in swap.
+	//StaticAddressLoopIn initiates a static address loop-in swap. Deposits must
+	//already exist.
 	StaticAddressLoopIn(ctx context.Context, in *StaticAddressLoopInRequest, opts ...grpc.CallOption) (*StaticAddressLoopInResponse, error)
 	// loop:`static openchannel`
 	//StaticOpenChannel opens a channel funded by selected static address
@@ -504,7 +505,7 @@ type SwapClientServer interface {
 	//returned from Monitor().
 	LoopOut(context.Context, *LoopOutRequest) (*SwapResponse, error)
 	// loop: `in`
-	//LoopIn initiates a loop in swap with the given parameters. The call
+	//LoopIn funds a new static deposit and swaps its exact output. The call
 	//returns after the swap has been set up with the swap server. From that
 	//point onwards, progress can be tracked via the SwapStatus stream
 	//that is returned from Monitor().
@@ -627,7 +628,8 @@ type SwapClientServer interface {
 	//statistics.
 	GetStaticAddressSummary(context.Context, *StaticAddressSummaryRequest) (*StaticAddressSummaryResponse, error)
 	// loop:`static in`
-	//StaticAddressLoopIn initiates a static address loop-in swap.
+	//StaticAddressLoopIn initiates a static address loop-in swap. Deposits must
+	//already exist.
 	StaticAddressLoopIn(context.Context, *StaticAddressLoopInRequest) (*StaticAddressLoopInResponse, error)
 	// loop:`static openchannel`
 	//StaticOpenChannel opens a channel funded by selected static address

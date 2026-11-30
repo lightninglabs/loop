@@ -253,7 +253,7 @@
     },
     "/v1/loop/in": {
       "post": {
-        "summary": "loop: `in`\nLoopIn initiates a loop in swap with the given parameters. The call\nreturns after the swap has been set up with the swap server. From that\npoint onwards, progress can be tracked via the SwapStatus stream\nthat is returned from Monitor().",
+        "summary": "loop: `in`\nLoopIn funds a new static deposit and swaps its exact output. The call\nreturns after the swap has been set up with the swap server. From that\npoint onwards, progress can be tracked via the SwapStatus stream\nthat is returned from Monitor().",
         "operationId": "SwapClient_LoopIn",
         "responses": {
           "200": {
@@ -346,7 +346,7 @@
         "parameters": [
           {
             "name": "amt",
-            "description": "The amount to swap in satoshis. In the loop-in case this can either be taken\nfrom the connected lnd wallet or coin-selected from static address deposits.\nThis is controlled by the select_deposits flag. If deposit_outpoints are\nspecified, the coins are taken out of that.",
+            "description": "The amount to swap in satoshis. In the loop-in case this can either be taken\nfrom the connected lnd wallet or coin-selected from static address deposits.\nThis is controlled by the auto_select_deposits flag. If deposit_outpoints\nare specified, the coins are taken out of that.",
             "in": "path",
             "required": true,
             "type": "string",
@@ -354,7 +354,7 @@
           },
           {
             "name": "conf_target",
-            "description": "The confirmation target that should be used either for the sweep of the\non-chain HTLC broadcast by the swap server in the case of a Loop Out, or for\nthe confirmation of the on-chain HTLC broadcast by the swap client in the\ncase of a Loop In.",
+            "description": "The confirmation target that should be used either for the sweep of the\non-chain HTLC broadcast by the swap server in the case of a Loop Out, or for\nconfirmation of the new wallet-funded deposit in a Loop In.",
             "in": "query",
             "required": false,
             "type": "integer",
@@ -362,7 +362,7 @@
           },
           {
             "name": "external_htlc",
-            "description": "If external_htlc is true, we expect the htlc to be published by an external\nactor.",
+            "description": "Loop-in quotes reject this legacy option. Quote an externally funded\ndeposit by outpoint once it is available.",
             "in": "query",
             "required": false,
             "type": "boolean"
@@ -435,7 +435,7 @@
           },
           {
             "name": "auto_select_deposits",
-            "description": "In the legacy loop-in case this field must be set to false.\nIf set to true, the swap amount will be automatically selected from the\nstatic address deposits. If set to true, deposit_outpoints must be empty.\nThis option only pertains to loop in swaps.",
+            "description": "An amount-only loop-in quote prices one new wallet-funded deposit.\nIf set to true, the swap amount will be automatically selected from the\nstatic address deposits. If set to true, deposit_outpoints must be empty.\nThis option only pertains to loop in swaps.",
             "in": "query",
             "required": false,
             "type": "boolean"
@@ -553,7 +553,7 @@
         "parameters": [
           {
             "name": "amt",
-            "description": "The amount to swap in satoshis. In the loop-in case this can either be taken\nfrom the connected lnd wallet or coin-selected from static address deposits.\nThis is controlled by the select_deposits flag. If deposit_outpoints are\nspecified, the coins are taken out of that.",
+            "description": "The amount to swap in satoshis. In the loop-in case this can either be taken\nfrom the connected lnd wallet or coin-selected from static address deposits.\nThis is controlled by the auto_select_deposits flag. If deposit_outpoints\nare specified, the coins are taken out of that.",
             "in": "path",
             "required": true,
             "type": "string",
@@ -561,7 +561,7 @@
           },
           {
             "name": "conf_target",
-            "description": "The confirmation target that should be used either for the sweep of the\non-chain HTLC broadcast by the swap server in the case of a Loop Out, or for\nthe confirmation of the on-chain HTLC broadcast by the swap client in the\ncase of a Loop In.",
+            "description": "The confirmation target that should be used either for the sweep of the\non-chain HTLC broadcast by the swap server in the case of a Loop Out, or for\nconfirmation of the new wallet-funded deposit in a Loop In.",
             "in": "query",
             "required": false,
             "type": "integer",
@@ -569,7 +569,7 @@
           },
           {
             "name": "external_htlc",
-            "description": "If external_htlc is true, we expect the htlc to be published by an external\nactor.",
+            "description": "Loop-in quotes reject this legacy option. Quote an externally funded\ndeposit by outpoint once it is available.",
             "in": "query",
             "required": false,
             "type": "boolean"
@@ -642,7 +642,7 @@
           },
           {
             "name": "auto_select_deposits",
-            "description": "In the legacy loop-in case this field must be set to false.\nIf set to true, the swap amount will be automatically selected from the\nstatic address deposits. If set to true, deposit_outpoints must be empty.\nThis option only pertains to loop in swaps.",
+            "description": "An amount-only loop-in quote prices one new wallet-funded deposit.\nIf set to true, the swap amount will be automatically selected from the\nstatic address deposits. If set to true, deposit_outpoints must be empty.\nThis option only pertains to loop in swaps.",
             "in": "query",
             "required": false,
             "type": "boolean"
@@ -1043,7 +1043,7 @@
     },
     "/v1/staticaddr/loopin": {
       "post": {
-        "summary": "loop:`static in`\nStaticAddressLoopIn initiates a static address loop-in swap.",
+        "summary": "loop:`static in`\nStaticAddressLoopIn initiates a static address loop-in swap. Deposits must\nalready exist.",
         "operationId": "SwapClient_StaticAddressLoopIn",
         "responses": {
           "200": {
@@ -1593,7 +1593,7 @@
         "htlc_publish_fee_sat": {
           "type": "string",
           "format": "int64",
-          "description": "An estimate of the on-chain fee that needs to be paid to publish the HTLC\nIf a miner fee of 0 is returned, it means the external_htlc flag was set for\na loop in and the fee estimation was skipped. If a miner fee of -1 is\nreturned, it means lnd's wallet tried to estimate the fee but was unable to\ncreate a sample estimation transaction because not enough funds are\navailable. An information message should be shown to the user in this case."
+          "description": "Estimated deposit funding fee for amount-only loop-in quotes. Zero when\nspending existing deposits."
         },
         "cltv_delta": {
           "type": "integer",
@@ -1603,7 +1603,7 @@
         "conf_target": {
           "type": "integer",
           "format": "int32",
-          "description": "The confirmation target to be used to publish the on-chain HTLC."
+          "description": "The confirmation target for the wallet-funded deposit."
         },
         "quoted_amt": {
           "type": "string",
@@ -2129,7 +2129,7 @@
         "max_miner_fee": {
           "type": "string",
           "format": "int64",
-          "description": "Maximum in on-chain fees that we are willing to spend. If we want to\npublish the on-chain htlc and the fee estimate turns out higher than this\nvalue, we cancel the swap.\n\nmax_miner_fee is typically taken from the response of the GetQuote call."
+          "description": "Maximum acceptable estimated deposit funding fee. LoopIn checks the\nestimate before it asks the wallet to fund the deposit.\n\nmax_miner_fee is typically taken from the response of the GetQuote call."
         },
         "last_hop": {
           "type": "string",
@@ -2138,7 +2138,7 @@
         },
         "external_htlc": {
           "type": "boolean",
-          "description": "If external_htlc is true, we expect the htlc to be published by an external\nactor."
+          "description": "External funding is unsupported here. Use NewStaticAddress, fund it\nexternally, then call StaticAddressLoopIn."
         },
         "htlc_conf_target": {
           "type": "integer",
