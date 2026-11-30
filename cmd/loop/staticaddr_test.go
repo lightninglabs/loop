@@ -21,11 +21,14 @@ import (
 )
 
 const (
-	testStaticArg      = "static"
-	testTreasuryLabel  = "treasury"
-	testNetworkFlag    = "--network"
-	testRegtestNetwork = "regtest"
-	testUpdateLabelArg = "updatelabel"
+	testStaticArg         = "static"
+	testLabelFlag         = "--label"
+	testDepositFilterFlag = "--filter"
+	testListAddresses     = "listaddresses"
+	testTreasuryLabel     = "treasury"
+	testNetworkFlag       = "--network"
+	testRegtestNetwork    = "regtest"
+	testUpdateLabelArg    = "updatelabel"
 )
 
 const staticAddressLabelTestAddress = "bcrt1pfu9g59aqtxd39653f76y4c8z7r3t9tmcvrvhl57a3dgj3epdwxdqcd9fpw"
@@ -254,12 +257,128 @@ func TestWarningDepositSelectionMatchesLoopInSelection(t *testing.T) {
 	require.Equal(t, loopInSelectedOutpoints, cliSelected)
 }
 
+func TestListAddressesRejectsInvalidFilter(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		flags   []string
+		want    string
+	}{
+		{testListAddresses, []string{testDepositFilterFlag, "deposited"},
+			"--filter requires --include-deposits"},
+		{testListAddresses, []string{"--include-deposits", testDepositFilterFlag, "typo"},
+			`unknown deposit state "typo"`},
+		{"listdeposits", []string{testDepositFilterFlag, "typo"},
+			`unknown deposit state "typo"`},
+	} {
+		args := []string{testLoopArg, testStaticArg, tc.command}
+		_, err := runLoopCLI(t, loopCLIRun{args: append(args, tc.flags...)})
+		require.EqualError(t, err, tc.want)
+	}
+}
+
+const listAddressesMethod = "/looprpc.SwapClient/ListStaticAddresses"
+
+func TestListAddressesInventory(t *testing.T) {
+	addr := &looprpc.StaticAddressInfo{
+		StaticAddress: staticAddressLabelTestAddress,
+		Type:          looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_RECEIVE,
+		KeyFamily:     42061, Expiry: 144,
+		InitiationHeight: 12345,
+	}
+	args := []string{testLoopArg, testStaticArg, testListAddresses,
+		testNetworkFlag, testRegtestNetwork}
+	stdout, err := runLoopCLI(t, loopCLIRun{
+		args: args,
+		events: []grpcPayload{
+			requestEvent(t, listAddressesMethod, &looprpc.ListStaticAddressesRequest{}),
+			responseEvent(t, listAddressesMethod, &looprpc.ListStaticAddressesResponse{
+				Addresses: []*looprpc.StaticAddressInfo{addr},
+			}),
+		},
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"addresses": [{
+		"static_address": "`+staticAddressLabelTestAddress+`",
+		"address_label": "", "type": "STATIC_ADDRESS_TYPE_RECEIVE",
+		"key_family": 42061, "key_index": 0, "expiry": 144,
+		"initiation_height": 12345, "protocol_version": 0
+	}]}`, stdout)
+
+	stdout, err = runLoopCLI(t, loopCLIRun{
+		args: args,
+		events: []grpcPayload{
+			requestEvent(t, listAddressesMethod, &looprpc.ListStaticAddressesRequest{}),
+			responseEvent(t, listAddressesMethod, &looprpc.ListStaticAddressesResponse{}),
+		},
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"addresses": []}`, stdout)
+}
+
+func TestListAddressesByLabelWithDeposits(t *testing.T) {
+	const changeLabel = "treasury, ops"
+	req := &looprpc.ListStaticAddressesRequest{
+		Labels:          []string{testTreasuryLabel, changeLabel, ""},
+		IncludeDeposits: true,
+		StateFilter:     looprpc.DepositState_DEPOSITED,
+	}
+	firstRequest := requestEvent(t, listAddressesMethod, req)
+	req.AfterId = 7
+	stdout, err := runLoopCLI(t, loopCLIRun{
+		args: []string{
+			testLoopArg, testStaticArg, testListAddresses,
+			testLabelFlag, testTreasuryLabel, testLabelFlag, changeLabel,
+			testLabelFlag, "", "--include-deposits", testDepositFilterFlag, "deposited",
+			testNetworkFlag, testRegtestNetwork,
+		},
+		events: []grpcPayload{
+			firstRequest,
+			responseEvent(t, listAddressesMethod, &looprpc.ListStaticAddressesResponse{
+				Addresses: []*looprpc.StaticAddressInfo{{
+					StaticAddress: staticAddressLabelTestAddress,
+					AddressLabel:  testTreasuryLabel,
+				}},
+				NextAfterId: 7,
+			}),
+			requestEvent(t, listAddressesMethod, req),
+			responseEvent(t, listAddressesMethod, &looprpc.ListStaticAddressesResponse{
+				Addresses: []*looprpc.StaticAddressInfo{{
+					AddressLabel: changeLabel,
+					Deposits: []*looprpc.Deposit{{
+						Value: 100000,
+						State: looprpc.DepositState_DEPOSITED,
+					}},
+				}},
+			}),
+		},
+	})
+	require.NoError(t, err)
+	var result struct {
+		Addresses []struct {
+			Label    string `json:"address_label"`
+			Deposits []struct {
+				Value string `json:"value"`
+				State string `json:"state"`
+			} `json:"deposits"`
+		} `json:"addresses"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.Len(t, result.Addresses, 2)
+	require.Equal(t, testTreasuryLabel, result.Addresses[0].Label)
+	require.NotNil(t, result.Addresses[0].Deposits)
+	require.Empty(t, result.Addresses[0].Deposits)
+	require.Equal(t, changeLabel, result.Addresses[1].Label)
+	require.Len(t, result.Addresses[1].Deposits, 1)
+	require.Equal(t, "100000", result.Addresses[1].Deposits[0].Value)
+	require.Equal(t, "DEPOSITED", result.Addresses[1].Deposits[0].State)
+}
+
 // TestStaticAddressNewSendsLabel locks the CLI contract that operator labels
 // are sent as local metadata when a reusable static address is created.
 func TestStaticAddressNewSendsLabel(t *testing.T) {
 	run := loopCLIRun{
 		args: []string{
-			testLoopArg, testStaticArg, "new", "--label", testTreasuryLabel,
+			testLoopArg, testStaticArg, "new", testLabelFlag, testTreasuryLabel,
 			testNetworkFlag, testRegtestNetwork,
 		},
 		stdin: "y\n",
@@ -292,7 +411,7 @@ func TestStaticAddressNewSendsLabel(t *testing.T) {
 func TestStaticAddressNewRejectsInvalidLabelBeforePromptAndRPC(t *testing.T) {
 	run := loopCLIRun{
 		args: []string{
-			testLoopArg, testStaticArg, "new", "--label",
+			testLoopArg, testStaticArg, "new", testLabelFlag,
 			labels.Reserved + " static", testNetworkFlag, testRegtestNetwork,
 		},
 	}

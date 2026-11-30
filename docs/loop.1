@@ -484,6 +484,34 @@ List unspent static address outputs.
 .PP
 \fB--min_confs\fP="": The minimum amount of confirmations an output should have to be listed. (default: 0)
 
+.SS listaddresses
+List all saved static addresses, including unfunded addresses.
+
+.PP
+\fB--filter\fP="": specify a filter to only display deposits in the specified state. Leaving out the filter returns all deposits.
+The state can be one of the following:
+deposited
+withdrawing
+withdrawn
+looping_in
+looped_in
+opening_channel
+channel_published
+publish_expired_deposit
+sweep_htlc_timeout
+htlc_timeout_swept
+wait_for_expiry_sweep
+expired
+
+.PP
+\fB--help, -h\fP: show help
+
+.PP
+\fB--include-deposits\fP: include visible deposits for each address, optionally limited by --filter. Addresses with no matching deposits are included
+
+.PP
+\fB--label\fP="": match an exact, case-sensitive address label. Repeat to match any label. Commas are literal and an empty label matches unlabeled addresses (default: [])
+
 .SS listdeposits
 Displays static address deposits. A filter can be applied to only show deposits in a specific state.
 
@@ -502,8 +530,6 @@ sweep_htlc_timeout
 htlc_timeout_swept
 wait_for_expiry_sweep
 expired
-failed
-\&.
 
 .PP
 \fB--help, -h\fP: show help
