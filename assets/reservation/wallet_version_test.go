@@ -14,7 +14,7 @@ import (
 )
 
 type versionedProofNode struct {
-	ProofVerifier
+	ProofClient
 
 	version string
 }

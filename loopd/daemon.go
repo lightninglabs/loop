@@ -789,10 +789,8 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 	if d.cfg.EnableExperimental && d.assetClient != nil {
 		params := tapaddress.ParamsForChain(d.lnd.ChainParams.Name)
 		wallet := &assetreservation.WalletVerifier{
-			Keys: d.lnd.WalletKit,
-			Tap: assetreservation.NewTapProofVerifier(
-				d.assetClient,
-			),
+			Keys:      d.lnd.WalletKit,
+			Tap:       d.assetClient,
 			Params:    &params,
 			KeyFamily: swap.KeyFamily,
 			Chain: &assetreservation.ChainReader{

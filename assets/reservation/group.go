@@ -32,9 +32,13 @@ func (w *WalletVerifier) VerifyGroup(ctx context.Context,
 
 		return ErrInvalidReservation
 	}
-	err := tapsdk.VerifyGroupMembership(ctx, w.Tap, w.Params, g.GroupKey,
-		[]asset.ID{asset.ID(q.Terms.AssetId), asset.ID(g.PaymentAssetId)},
-		g.IssuanceProofs, MaxGroupProofBytes)
+	ids := []asset.ID{asset.ID(q.Terms.AssetId), asset.ID(g.PaymentAssetId)}
+	verifier, err := w.issuanceVerifier(ctx, ids...)
+	if err != nil {
+		return err
+	}
+	err = tapsdk.VerifyGroupMembership(ctx, verifier, w.Params, g.GroupKey,
+		ids, g.IssuanceProofs, MaxGroupProofBytes)
 	if errors.Is(err, swapkit.ErrInvalid) {
 		return ErrInvalidReservation
 	}
