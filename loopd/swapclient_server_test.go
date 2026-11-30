@@ -2814,6 +2814,8 @@ func (s *mockDepositStore) SetOnchainCosts(_ context.Context,
 // listUnspentDepositManager backs ListUnspentDeposits tests without requiring
 // the full deposit manager event loop.
 type listUnspentDepositManager struct {
+	staticAddressDepositManager
+
 	byOutpoint      map[string]*deposit.Deposit
 	activeOutpoints map[wire.OutPoint]bool
 
