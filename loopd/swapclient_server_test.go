@@ -2762,6 +2762,8 @@ func TestStaticAddressLabels(t *testing.T) {
 
 // mockDepositStore implements deposit.Store minimally for DepositsForOutpoints.
 type mockDepositStore struct {
+	deposit.Store
+
 	byOutpoint map[string]*deposit.Deposit
 }
 

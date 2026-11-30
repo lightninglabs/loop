@@ -241,6 +241,71 @@ func (q *Queries) DepositForOutpoint(ctx context.Context, arg DepositForOutpoint
 	return i, err
 }
 
+const depositsForAddressPage = `-- name: DepositsForAddressPage :many
+SELECT d.id, d.deposit_id, d.tx_hash, d.out_index, d.amount, d.confirmation_height, d.timeout_sweep_pk_script, d.expiry_sweep_txid, d.finalized_withdrawal_tx, d.swap_hash, d.onchain_cost, d.onchain_cost_known, d.static_address_id, u.update_state
+FROM deposits d
+LEFT JOIN deposit_updates u ON u.id = (
+    SELECT latest.id FROM deposit_updates latest
+    WHERE latest.deposit_id = d.deposit_id
+    ORDER BY latest.update_timestamp DESC, latest.id DESC LIMIT 1
+)
+WHERE d.static_address_id IN (
+    SELECT CAST(key AS INTEGER)
+    FROM json_each(json(CAST($1 AS TEXT)))
+    -- Use the size of this page as the cardinality estimate for json_each.
+    LIMIT $2
+)
+ORDER BY d.static_address_id, d.id
+`
+
+type DepositsForAddressPageParams struct {
+	AddressIds   string
+	AddressCount int32
+}
+
+type DepositsForAddressPageRow struct {
+	Deposit     Deposit
+	UpdateState sql.NullString
+}
+
+func (q *Queries) DepositsForAddressPage(ctx context.Context, arg DepositsForAddressPageParams) ([]DepositsForAddressPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, depositsForAddressPage, arg.AddressIds, arg.AddressCount)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DepositsForAddressPageRow
+	for rows.Next() {
+		var i DepositsForAddressPageRow
+		if err := rows.Scan(
+			&i.Deposit.ID,
+			&i.Deposit.DepositID,
+			&i.Deposit.TxHash,
+			&i.Deposit.OutIndex,
+			&i.Deposit.Amount,
+			&i.Deposit.ConfirmationHeight,
+			&i.Deposit.TimeoutSweepPkScript,
+			&i.Deposit.ExpirySweepTxid,
+			&i.Deposit.FinalizedWithdrawalTx,
+			&i.Deposit.SwapHash,
+			&i.Deposit.OnchainCost,
+			&i.Deposit.OnchainCostKnown,
+			&i.Deposit.StaticAddressID,
+			&i.UpdateState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDeposit = `-- name: GetDeposit :one
 SELECT
     d.id, d.deposit_id, d.tx_hash, d.out_index, d.amount, d.confirmation_height, d.timeout_sweep_pk_script, d.expiry_sweep_txid, d.finalized_withdrawal_tx, d.swap_hash, d.onchain_cost, d.onchain_cost_known, d.static_address_id,
@@ -323,7 +388,7 @@ FROM
 WHERE
     deposit_id = $1
 ORDER BY
-    update_timestamp DESC
+    update_timestamp DESC, id DESC
 LIMIT 1
 `
 

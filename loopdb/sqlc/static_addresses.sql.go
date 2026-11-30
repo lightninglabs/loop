@@ -222,6 +222,65 @@ func (q *Queries) ListStaticAddresses(ctx context.Context, arg ListStaticAddress
 	return items, nil
 }
 
+const listStaticAddressesByLabels = `-- name: ListStaticAddressesByLabels :many
+SELECT id, client_pubkey, server_pubkey, expiry, client_key_family, client_key_index, pkscript, protocol_version, initiation_height, label FROM static_addresses
+WHERE id > $1
+    AND label IN (
+        SELECT key FROM json_each(json(CAST($2 AS TEXT)))
+        -- PostgreSQL estimates 100 rows for json_each. Supplying the actual
+        -- count lets the planner use the label index for a small filter.
+        LIMIT $3
+    )
+ORDER BY id
+LIMIT $4
+`
+
+type ListStaticAddressesByLabelsParams struct {
+	AfterID    int32
+	LabelSet   string
+	LabelCount int32
+	PageSize   int32
+}
+
+func (q *Queries) ListStaticAddressesByLabels(ctx context.Context, arg ListStaticAddressesByLabelsParams) ([]StaticAddress, error) {
+	rows, err := q.db.QueryContext(ctx, listStaticAddressesByLabels,
+		arg.AfterID,
+		arg.LabelSet,
+		arg.LabelCount,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaticAddress
+	for rows.Next() {
+		var i StaticAddress
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientPubkey,
+			&i.ServerPubkey,
+			&i.Expiry,
+			&i.ClientKeyFamily,
+			&i.ClientKeyIndex,
+			&i.Pkscript,
+			&i.ProtocolVersion,
+			&i.InitiationHeight,
+			&i.Label,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateStaticAddressLabel = `-- name: UpdateStaticAddressLabel :execrows
 UPDATE static_addresses
 SET label = $2

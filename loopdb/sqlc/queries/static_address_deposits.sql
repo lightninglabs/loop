@@ -111,8 +111,24 @@ FROM
 WHERE
     deposit_id = $1
 ORDER BY
-    update_timestamp DESC
+    update_timestamp DESC, id DESC
 LIMIT 1;
+
+-- name: DepositsForAddressPage :many
+SELECT sqlc.embed(d), u.update_state
+FROM deposits d
+LEFT JOIN deposit_updates u ON u.id = (
+    SELECT latest.id FROM deposit_updates latest
+    WHERE latest.deposit_id = d.deposit_id
+    ORDER BY latest.update_timestamp DESC, latest.id DESC LIMIT 1
+)
+WHERE d.static_address_id IN (
+    SELECT CAST(key AS INTEGER)
+    FROM json_each(json(CAST(sqlc.arg(address_ids) AS TEXT)))
+    -- Use the size of this page as the cardinality estimate for json_each.
+    LIMIT sqlc.arg(address_count)
+)
+ORDER BY d.static_address_id, d.id;
 
 -- name: SetDepositOnchainCost :exec
 UPDATE deposits

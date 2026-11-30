@@ -20,6 +20,12 @@ const (
 	IdLength = 32
 )
 
+// AddressDeposits holds a matching address even when it has no deposits.
+type AddressDeposits struct {
+	Address  *script.Parameters
+	Deposits []*Deposit
+}
+
 // Store is the database interface that is used to store and retrieve
 // static address deposits.
 type Store interface {
@@ -38,6 +44,13 @@ type Store interface {
 
 	// AllDeposits retrieves all deposits from the store.
 	AllDeposits(ctx context.Context) ([]*Deposit, error)
+
+	// AddressDeposits returns a page of addresses matching any exact label.
+	// An empty label list selects every address. The next cursor is zero
+	// when there are no further matching addresses.
+	AddressDeposits(ctx context.Context, labels []string, afterID,
+		limit int32, includeDeposits bool) ([]AddressDeposits, int32,
+		error)
 
 	// SetOnchainCosts stores the on-chain cost of the given deposits. A
 	// deposit whose cost has already been determined keeps it.

@@ -251,6 +251,7 @@ func (m *mockAddressManager) GetTaprootAddress(clientPubkey,
 }
 
 type mockStore struct {
+	Store
 	mock.Mock
 }
 

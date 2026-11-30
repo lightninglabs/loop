@@ -3,6 +3,7 @@ package deposit
 import (
 	"context"
 	"database/sql"
+	"math"
 	"testing"
 
 	"github.com/btcsuite/btcd/wire"
@@ -121,6 +122,74 @@ func TestDepositAddressOwnershipRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, allDeposits, 1)
 	assertOwnership(t, allDeposits[0])
+}
+
+func TestAddressDepositsInvalidPage(t *testing.T) {
+	store := NewSqlStore(nil)
+	for _, page := range []struct{ after, limit int32 }{
+		{-1, 1}, {0, 0}, {0, -1}, {0, math.MaxInt32},
+	} {
+		_, _, err := store.AddressDeposits(
+			t.Context(), nil, page.after, page.limit, false,
+		)
+		require.ErrorContains(t, err, "invalid static address page")
+	}
+}
+
+// TestAddressDepositsPage verifies that only deposits on requested addresses
+// are loaded. A deposit on the second address has no state history.
+func TestAddressDepositsPage(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db := loopdb.NewTestDB(t)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	store := NewSqlStore(db.BaseDB)
+	first := newStoredDeposit(t, store, 1)
+	second := newStoredDeposit(t, store, 2)
+
+	addrStore := address.NewSqlStore(db.BaseDB)
+	next := *first.AddressParams
+	next.PkScript = []byte{0x51, 0x20, 0x02}
+	next.KeyLocator.Index++
+	next.Label = "ops, backup"
+	require.NoError(t, addrStore.CreateStaticAddress(ctx, &next))
+	var err error
+	next.ID, err = addrStore.GetStaticAddressID(ctx, next.PkScript)
+	require.NoError(t, err)
+
+	id, err := GetRandomDepositID()
+	require.NoError(t, err)
+	broken := &Deposit{
+		ID:                   id,
+		Hash:                 first.Hash,
+		Index:                first.Index + 1,
+		TimeOutSweepPkScript: next.PkScript,
+		AddressParams:        &next,
+	}
+	require.NoError(t, store.CreateDeposit(ctx, broken))
+	_, err = db.DB.ExecContext(ctx,
+		"DELETE FROM deposit_updates WHERE deposit_id = $1", id[:])
+	require.NoError(t, err)
+
+	labels := []string{"ops, backup", "", ""}
+	groups, cursor, err := store.AddressDeposits(ctx, labels, 0, 1, true)
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.Equal(t, first.AddressParams.ID, cursor)
+	require.Len(t, groups[0].Deposits, 2)
+	require.Equal(t, first.ID, groups[0].Deposits[0].ID)
+	require.Equal(t, second.ID, groups[0].Deposits[1].ID)
+
+	groups, end, err := store.AddressDeposits(ctx, labels, cursor, 1, false)
+	require.NoError(t, err)
+	require.Zero(t, end)
+	require.Len(t, groups, 1)
+	require.Equal(t, next.ID, groups[0].Address.ID)
+	require.Empty(t, groups[0].Deposits)
+
+	_, _, err = store.AddressDeposits(ctx, labels, cursor, 1, true)
+	require.ErrorContains(t, err, "missing state")
 }
 
 func TestToDeposit(t *testing.T) {
