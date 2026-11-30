@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/btcsuite/btcd/btcutil"
@@ -13,7 +12,6 @@ import (
 	"github.com/lightninglabs/taproot-assets/rpcutils"
 	"github.com/lightninglabs/taproot-assets/taprpc/rfqrpc"
 	"github.com/lightningnetwork/lnd/lnwire"
-	"github.com/lightningnetwork/lnd/routing/route"
 	"github.com/urfave/cli/v3"
 )
 
@@ -27,8 +25,8 @@ var quoteInCommand = &cli.Command{
 	Name:      "in",
 	Usage:     "get a quote for the cost of a loop in swap",
 	ArgsUsage: "amt",
-	Description: "Allows to determine the cost of a swap up front." +
-		"Either specify an amount or deposit outpoints.",
+	Description: "Quote a wallet-funded static loop-in by amount, or " +
+		"quote existing deposits by outpoint.",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name: lastHopFlag.Name,
@@ -72,44 +70,23 @@ func quoteIn(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
+	depositOutpoints = cmd.StringSlice("deposit_outpoint")
+	quoteReq, err := loopInQuoteRequest(cmd, int64(manualAmt), depositOutpoints)
+	if err != nil {
+		return err
+	}
+
 	client, cleanup, err := getClient(cmd)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
-	// Private and routehints are mutually exclusive as setting private
-	// means we retrieve our own routehints from the connected node.
-	hints, err := validateRouteHints(cmd)
-	if err != nil {
-		return err
-	}
-
-	if cmd.IsSet("deposit_outpoint") {
-		depositOutpoints = cmd.StringSlice("deposit_outpoint")
+	if len(depositOutpoints) > 0 {
 		depositAmt, err = depositAmount(ctx, client, depositOutpoints)
 		if err != nil {
 			return err
 		}
-	}
-
-	quoteReq := &looprpc.QuoteRequest{
-		Amt:              int64(manualAmt),
-		ConfTarget:       int32(cmd.Uint64("conf_target")),
-		LoopInRouteHints: hints,
-		Private:          cmd.Bool(privateFlag.Name),
-		DepositOutpoints: depositOutpoints,
-	}
-
-	if cmd.IsSet(lastHopFlag.Name) {
-		lastHopVertex, err := route.NewVertexFromStr(
-			cmd.String(lastHopFlag.Name),
-		)
-		if err != nil {
-			return err
-		}
-
-		quoteReq.LoopInLastHop = lastHopVertex[:]
 	}
 
 	quoteResp, err := client.GetLoopInQuote(ctx, quoteReq)
@@ -117,16 +94,10 @@ func quoteIn(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	// For loop in, the fee estimation is handed to lnd which tries to
-	// construct a real transaction to sample realistic fees to pay to the
-	// HTLC. If the wallet doesn't have enough funds to create this TX, we
-	// don't want to fail the quote. But the user should still be informed
-	// why the fee shows as -1.
-	if quoteResp.HtlcPublishFeeSat == int64(loop.MinerFeeEstimationFailed) {
-		_, _ = fmt.Fprintf(os.Stderr, "Warning: Miner fee estimation "+
-			"not possible, lnd has insufficient funds to "+
-			"create a sample transaction for selected "+
-			"amount.\n")
+	if len(depositOutpoints) == 0 {
+		if err := validateWalletFundedQuote(quoteReq, quoteResp); err != nil {
+			return err
+		}
 	}
 
 	// If the user specified static address deposits, we quoted for their
@@ -226,8 +197,33 @@ func quoteOut(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
+// validateWalletFundedQuote checks the amounts before prompting for funding.
+func validateWalletFundedQuote(req *looprpc.QuoteRequest,
+	resp *looprpc.InQuoteResponse) error {
+
+	if resp == nil || resp.QuotedAmt != req.Amt || req.Amt <= 0 ||
+		req.Amt > btcutil.MaxSatoshi ||
+		resp.SwapFeeSat < 0 || resp.SwapFeeSat >= req.Amt ||
+		resp.HtlcPublishFeeSat <= 0 ||
+		resp.HtlcPublishFeeSat > btcutil.MaxSatoshi-req.Amt {
+
+		return fmt.Errorf("invalid wallet-funded static loop-in quote")
+	}
+	return nil
+}
+
 func printQuoteInResp(req *looprpc.QuoteRequest,
 	resp *looprpc.InQuoteResponse, verbose bool) {
+
+	if !req.AutoSelectDeposits && len(req.DepositOutpoints) == 0 {
+		fmt.Printf(satAmtFmt, "Estimated wallet debit:", req.Amt+resp.HtlcPublishFeeSat)
+		fmt.Printf(satAmtFmt, "Receive off-chain:", req.Amt-resp.SwapFeeSat)
+		fmt.Printf(satAmtFmt, "Estimated total fee:", resp.HtlcPublishFeeSat+resp.SwapFeeSat)
+		if verbose {
+			fmt.Printf(blkFmt, "Funding confirmation target:", resp.ConfTarget)
+		}
+		return
+	}
 
 	totalFee := resp.HtlcPublishFeeSat + resp.SwapFeeSat
 	amt := req.Amt
@@ -243,18 +239,7 @@ func printQuoteInResp(req *looprpc.QuoteRequest,
 	}
 	fmt.Printf(satAmtFmt, "Receive off-chain:", amt-totalFee)
 
-	switch {
-	case req.ExternalHtlc && !verbose:
-		// If it's external, then we don't know the miner fee hence the
-		// total cost.
-		fmt.Printf(satAmtFmt, "Loop service fee:", resp.SwapFeeSat)
-
-	case req.ExternalHtlc && verbose:
-		fmt.Printf(satAmtFmt, "Loop service fee:", resp.SwapFeeSat)
-		fmt.Println()
-		fmt.Printf(blkFmt, "CLTV expiry delta:", resp.CltvDelta)
-
-	case verbose:
+	if verbose {
 		fmt.Println()
 		fmt.Printf(
 			satAmtFmt, "Estimated on-chain fee:",
@@ -265,7 +250,7 @@ func printQuoteInResp(req *looprpc.QuoteRequest,
 		fmt.Println()
 		fmt.Printf(blkFmt, "Conf target:", resp.ConfTarget)
 		fmt.Printf(blkFmt, "CLTV expiry delta:", resp.CltvDelta)
-	default:
+	} else {
 		fmt.Printf(satAmtFmt, "Estimated total fee:", totalFee)
 	}
 }

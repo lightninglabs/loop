@@ -1,0 +1,38 @@
+{
+  "metadata": {
+    "args": [
+      "loop",
+      "in",
+      "--network",
+      "regtest",
+      "--external",
+      "--amt",
+      "50000",
+      "--last_hop",
+      "0271d6e29301159d9e1cc5d3983479a51f3b3c0c682eda7f16aa1f47dfe09b22f7"
+    ],
+    "env": {},
+    "version": "0.35.4-beta commit= commit_hash=",
+    "duration": 519208,
+    "clock_start_unix": 1796032724
+  },
+  "events": [
+    {
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "Run `loop static new` to create a receive address.\n",
+          "Send 50000 satoshis to that address from your external wallet.\n",
+          "Find the deposit outpoint with `loop static listunspent`.\n",
+          "Swap it with `loop static in --utxo TXID:INDEX`, adding any swap options to that command.\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
+      "kind": "exit",
+      "data": {}
+    }
+  ]
+}

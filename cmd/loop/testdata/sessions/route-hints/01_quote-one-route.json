@@ -10,13 +10,14 @@
       "[{\"hop_hints\":[{\"node_id\":\"022222222222222222222222222222222222222222222222222222222222222222\",\"chan_id\":\"111111111111111\",\"fee_base_msat\":1000,\"fee_proportional_millionths\":1,\"cltv_expiry_delta\":80}]}]",
       "250000"
     ],
-    "version": "0.35.0-beta commit= commit_hash=",
-    "duration": 15981312,
-    "clock_start_unix": 1787783813
+    "env": {},
+    "version": "0.35.4-beta commit= commit_hash=",
+    "duration": 3772000,
+    "clock_start_unix": 1796039302
   },
   "events": [
     {
-      "time_ms": 1,
+      "time_ms": 0,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -50,7 +51,7 @@
       }
     },
     {
-      "time_ms": 15,
+      "time_ms": 3,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -58,7 +59,7 @@
         "message_type": "looprpc.InQuoteResponse",
         "payload": {
           "swap_fee_sat": "1825",
-          "htlc_publish_fee_sat": "4125",
+          "htlc_publish_fee_sat": "280",
           "cltv_delta": 0,
           "conf_target": 6,
           "quoted_amt": "250000"
@@ -66,18 +67,26 @@
       }
     },
     {
-      "time_ms": 15,
+      "time_ms": 3,
       "kind": "stdout",
       "data": {
         "lines": [
-          "Send on-chain:                             250000 sat\n",
-          "Receive off-chain:                         244050 sat\n",
-          "Estimated total fee:                         5950 sat\n"
+          "Estimated wallet debit:                    250280 sat\n"
         ]
       }
     },
     {
-      "time_ms": 15,
+      "time_ms": 3,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "Receive off-chain:                         248175 sat\n",
+          "Estimated total fee:                         2105 sat\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 3,
       "kind": "exit",
       "data": {}
     }
