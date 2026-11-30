@@ -107,60 +107,24 @@ Congratulations, you just did a loop out!
 
 # Loop in
 
-Looping in is very similar but does the opposite: swap your on-chain balance for
-off-chain (channel) balance:
+The wallet-funded command quotes a static swap and its deposit funding fee.
+After confirmation, Loop pays a fresh static address from the connected lnd
+wallet and swaps that output. Run this with a static-address-capable server.
 
 ```shell
-$ ./regtest.sh loop in --amt 500000
-Send on-chain:                             500000 sat
-Receive off-chain:                         492279 sat
-Estimated total fee:                         7721 sat
-
-CONTINUE SWAP? (y/n): y
-Swap initiated
-ID:           d95167e33e79df292e5ffeda29d34614a5a087c9378ffae003b9a25bb0f1c2e4
-HTLC address (P2WSH): bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f
-
-Run `loop monitor` to monitor progress.
-
-
-$ ./regtest.sh loop monitor
-Note: offchain cost may report as 0 after loopd restart during swap
-2021-03-19T17:17:13Z LOOP_IN HTLC_PUBLISHED 0.005 BTC - P2WSH: bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f
+./regtest.sh loop quote in 500000
+./regtest.sh loop in --amt 500000
+./regtest.sh loop monitor
 ```
 
-In your second terminal window, go ahead and mine a block:
+The deposit can enter a swap before its first confirmation. Mine blocks as
+needed for the server's payment policy. To view the resulting swap, run
+`./regtest.sh loop static listswaps`.
 
-```shell
-$ ./regtest.sh mine 1
-```
+# Manually funded Static Address Loop In
 
-You should see your previous window with the `monitor` command update:
-
-```shell
-2021-03-19T17:17:13Z LOOP_IN HTLC_PUBLISHED 0.005 BTC - P2WSH: bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f
-2021-03-19T17:18:38Z LOOP_IN INVOICE_SETTLED 0.005 BTC - P2WSH: bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f (cost: server -499929, onchain 7650, offchain 0)
-```
-
-After mining yet another block, the process should complete:
-
-```shell
-$ ./regtest.sh mine 1
-```
-
-```shell
-2021-03-19T17:17:13Z LOOP_IN HTLC_PUBLISHED 0.005 BTC - P2WSH: bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f
-2021-03-19T17:18:38Z LOOP_IN INVOICE_SETTLED 0.005 BTC - P2WSH: bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f (cost: server -499929, onchain 7650, offchain 0)
-2021-03-19T17:19:21Z LOOP_IN SUCCESS 0.005 BTC - P2WSH: bcrt1q4p0pead4tfepm683fff8fl8g3kpx8spjztuquu2sctfzed9rufls2z0g2f (cost: server 71, onchain 7650, offchain 0)
-```
-
-# Static Address Loop In
-
-Static Address Loop In is a new loop-in mode that, like Loop In, allows you to 
-swap your on-chain balance for off-chain (channel) balance, but in contrast to 
-the legacy loop-in, you can receive the off-chain balance instantly (after funds
-were deposited to a static address).
-To do so a two-step process is required, the setup and the swap phase.
+`./regtest.sh loop in --external` prints the steps to use an external wallet.
+The following example creates and funds an address before requesting a swap.
 
 To setup a static address and deposit funds to it, do the following:
 
@@ -342,3 +306,15 @@ Also make sure you connect the Loop server and Loop client to a different `lnd`
 node each since an `lnd` node cannot pay itself. Obviously there also need to be
 some channels with enough liquidity between the server's and client's `lnd`
 nodes (direct or indirect doesn't matter).
+
+### Static deposit wallet inputs
+
+From the repository root, run the account-selection test against local lnd
+and btcd binaries. The test starts a fresh regtest miner and wallet, funds a
+static address, checks the reported outpoint, then verifies that a second
+fixed-amount deposit spends wallet change and leaves the first deposit intact.
+
+```sh
+go test ./loopd -run '^TestStaticDepositFundingAccounts$' \
+  -count=1 -lndexec=/path/to/lnd-itest -btcdexec=/path/to/btcd
+```

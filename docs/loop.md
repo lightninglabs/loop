@@ -88,7 +88,7 @@ The following flags are supported:
 
 perform an on-chain to off-chain swap (loop in).
 
-Send the amount in satoshis specified by the amt argument  		off-chain. 		 		By default the swap client will create and broadcast the  		on-chain htlc. The fee priority of this transaction can  		optionally be set using the conf_target flag.   		The external flag can be set to publish the on chain htlc  		independently. Note that this flag cannot be set with the  		conf_target flag.
+Fund a fresh static address from the connected lnd wallet, then loop in         that deposit. The wallet pays the deposit amount and its mining fee.         The Lightning payment is the deposit amount less the Loop service fee.         Use --conf_target to set the funding transaction's confirmation target.          Use --external for instructions on funding a deposit independently.         Use loop static in to swap existing deposits.
 
 Usage:
 
@@ -101,8 +101,8 @@ The following flags are supported:
 | Name                | Description                                                                                                              | Type   | Default value |
 |---------------------|--------------------------------------------------------------------------------------------------------------------------|--------|:-------------:|
 | `--amt="…"`         | the amount in satoshis to loop in. To check for the minimum and maximum amounts to loop in please consult "loop terms"   | uint   |      `0`      |
-| `--external`        | expect htlc to be published externally                                                                                   | bool   |    `false`    |
-| `--conf_target="…"` | the target number of blocks the on-chain htlc broadcast by the swap client should confirm within                         | uint   |      `0`      |
+| `--external`        | show how to fund a static address from an external wallet                                                                | bool   |    `false`    |
+| `--conf_target="…"` | the target number of blocks the static deposit funding transaction should confirm within                                 | uint   |      `0`      |
 | `--last_hop="…"`    | the pubkey of the last hop to use for this swap                                                                          | string |
 | `--label="…"`       | an optional label for this swap, limited to 500 characters. The label may not start with our reserved prefix: [reserved] | string |
 | `--force`           | Assumes yes during confirmation. Using this option will result in an immediate swap                                      | bool   |    `false`    |
@@ -165,7 +165,7 @@ The following flags are supported:
 
 get a quote for the cost of a loop in swap.
 
-Allows to determine the cost of a swap up front.Either specify an amount or deposit outpoints.
+Quote a wallet-funded static loop-in by amount, or quote existing deposits by outpoint.
 
 Usage:
 
@@ -178,7 +178,7 @@ The following flags are supported:
 | Name                     | Description                                                                                                                                                                                                    | Type   | Default value |
 |--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------|:-------------:|
 | `--last_hop="…"`         | the pubkey of the last hop to use for the quote                                                                                                                                                                | string |
-| `--conf_target="…"`      | the target number of blocks the on-chain htlc broadcast by the swap client should confirm within                                                                                                               | uint   |      `0`      |
+| `--conf_target="…"`      | the target number of blocks the static deposit funding transaction should confirm within                                                                                                                       | uint   |      `0`      |
 | `--verbose` (`-v`)       | show expanded details                                                                                                                                                                                          | bool   |    `false`    |
 | `--private`              | generates and passes routehints. Should be used if the connected node is only reachable via private channels                                                                                                   | bool   |    `false`    |
 | `--route_hints="…"`      | a JSON array of route hints that can each be individually used to assist in reaching the invoice's destination                                                                                                 | string |

@@ -107,10 +107,10 @@ perform an on-chain to off-chain swap (loop in)
 \fB--amt\fP="": the amount in satoshis to loop in. To check for the minimum and maximum amounts to loop in please consult "loop terms" (default: 0)
 
 .PP
-\fB--conf_target\fP="": the target number of blocks the on-chain htlc broadcast by the swap client should confirm within (default: 0)
+\fB--conf_target\fP="": the target number of blocks the static deposit funding transaction should confirm within (default: 0)
 
 .PP
-\fB--external\fP: expect htlc to be published externally
+\fB--external\fP: show how to fund a static address from an external wallet
 
 .PP
 \fB--force\fP: Assumes yes during confirmation. Using this option will result in an immediate swap
@@ -155,7 +155,7 @@ get a quote for the cost of a swap
 get a quote for the cost of a loop in swap
 
 .PP
-\fB--conf_target\fP="": the target number of blocks the on-chain htlc broadcast by the swap client should confirm within (default: 0)
+\fB--conf_target\fP="": the target number of blocks the static deposit funding transaction should confirm within (default: 0)
 
 .PP
 \fB--deposit_outpoint\fP="": one or more static address deposit outpoints to quote for. Deposit outpoints are not to be used in combination with an amount. Eachadditional outpoint can be added by specifying --deposit_outpoint tx_id:idx (default: [])
