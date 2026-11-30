@@ -10,10 +10,11 @@
       "[{\"hop_hints\":[{\"node_id\":\"022222222222222222222222222222222222222222222222222222222222222222\",\"chan_id\":\"1\",\"cltv_expiry_delta\":65536}]}]",
       "250000"
     ],
-    "version": "0.35.0-beta commit= commit_hash=",
+    "env": {},
+    "version": "0.35.4-beta commit= commit_hash=",
     "run_error": "rpc error: code = Unknown desc = invalid hop hint 0 in route hint 0: CLTV expiry delta exceeds 65535",
-    "duration": 5909131,
-    "clock_start_unix": 1787783917
+    "duration": 3784916,
+    "clock_start_unix": 1796039302
   },
   "events": [
     {
@@ -51,7 +52,7 @@
       }
     },
     {
-      "time_ms": 5,
+      "time_ms": 3,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -64,7 +65,7 @@
       }
     },
     {
-      "time_ms": 5,
+      "time_ms": 3,
       "kind": "stderr",
       "data": {
         "lines": [
@@ -73,7 +74,7 @@
       }
     },
     {
-      "time_ms": 5,
+      "time_ms": 3,
       "kind": "exit",
       "data": {
         "run_error": "rpc error: code = Unknown desc = invalid hop hint 0 in route hint 0: CLTV expiry delta exceeds 65535"

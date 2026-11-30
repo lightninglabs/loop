@@ -204,7 +204,7 @@ func TestValidateLoopInRequest(t *testing.T) {
 			amount:         100_000,
 			external:       true,
 			confTarget:     0,
-			expectErr:      false,
+			expectErr:      true,
 			expectedTarget: 0,
 		},
 		{

@@ -21,7 +21,7 @@ service SwapClient {
     rpc LoopOut (LoopOutRequest) returns (SwapResponse);
 
     /* loop: `in`
-    LoopIn initiates a loop in swap with the given parameters. The call
+    LoopIn funds a new static deposit and swaps its exact output. The call
     returns after the swap has been set up with the swap server. From that
     point onwards, progress can be tracked via the SwapStatus stream
     that is returned from Monitor().
@@ -219,7 +219,8 @@ service SwapClient {
         returns (StaticAddressSummaryResponse);
 
     /* loop:`static in`
-    StaticAddressLoopIn initiates a static address loop-in swap.
+    StaticAddressLoopIn initiates a static address loop-in swap. Deposits must
+    already exist.
     */
     rpc StaticAddressLoopIn (StaticAddressLoopInRequest)
         returns (StaticAddressLoopInResponse);
@@ -434,9 +435,8 @@ message LoopInRequest {
     int64 max_swap_fee = 2;
 
     /*
-    Maximum in on-chain fees that we are willing to spend. If we want to
-    publish the on-chain htlc and the fee estimate turns out higher than this
-    value, we cancel the swap.
+    Maximum acceptable estimated deposit funding fee. LoopIn checks the
+    estimate before it asks the wallet to fund the deposit.
 
     max_miner_fee is typically taken from the response of the GetQuote call.
     */
@@ -449,8 +449,8 @@ message LoopInRequest {
     bytes last_hop = 4;
 
     /*
-    If external_htlc is true, we expect the htlc to be published by an external
-    actor.
+    External funding is unsupported here. Use NewStaticAddress, fund it
+    externally, then call StaticAddressLoopIn.
     */
     bool external_htlc = 5;
 
@@ -908,22 +908,21 @@ message QuoteRequest {
     /*
     The amount to swap in satoshis. In the loop-in case this can either be taken
     from the connected lnd wallet or coin-selected from static address deposits.
-    This is controlled by the select_deposits flag. If deposit_outpoints are
-    specified, the coins are taken out of that.
+    This is controlled by the auto_select_deposits flag. If deposit_outpoints
+    are specified, the coins are taken out of that.
     */
     int64 amt = 1;
 
     /*
     The confirmation target that should be used either for the sweep of the
     on-chain HTLC broadcast by the swap server in the case of a Loop Out, or for
-    the confirmation of the on-chain HTLC broadcast by the swap client in the
-    case of a Loop In.
+    confirmation of the new wallet-funded deposit in a Loop In.
     */
     int32 conf_target = 2;
 
     /*
-    If external_htlc is true, we expect the htlc to be published by an external
-    actor.
+    Loop-in quotes reject this legacy option. Quote an externally funded
+    deposit by outpoint once it is available.
     */
     bool external_htlc = 3;
 
@@ -970,7 +969,7 @@ message QuoteRequest {
     AssetLoopOutRequest asset_info = 9;
 
     /*
-    In the legacy loop-in case this field must be set to false.
+    An amount-only loop-in quote prices one new wallet-funded deposit.
     If set to true, the swap amount will be automatically selected from the
     static address deposits. If set to true, deposit_outpoints must be empty.
     This option only pertains to loop in swaps.
@@ -994,12 +993,8 @@ message InQuoteResponse {
     int64 swap_fee_sat = 1;
 
     /*
-    An estimate of the on-chain fee that needs to be paid to publish the HTLC
-    If a miner fee of 0 is returned, it means the external_htlc flag was set for
-    a loop in and the fee estimation was skipped. If a miner fee of -1 is
-    returned, it means lnd's wallet tried to estimate the fee but was unable to
-    create a sample estimation transaction because not enough funds are
-    available. An information message should be shown to the user in this case.
+    Estimated deposit funding fee for amount-only loop-in quotes. Zero when
+    spending existing deposits.
     */
     int64 htlc_publish_fee_sat = 3;
 
@@ -1009,7 +1004,7 @@ message InQuoteResponse {
     int32 cltv_delta = 5;
 
     /*
-    The confirmation target to be used to publish the on-chain HTLC.
+    The confirmation target for the wallet-funded deposit.
     */
     int32 conf_target = 6;
 

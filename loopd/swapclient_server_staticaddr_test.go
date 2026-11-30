@@ -2,24 +2,25 @@ package loopd
 
 import (
 	"context"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/integration/rpctest"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/btcsuite/btclog/v2"
 	"github.com/lightninglabs/lndclient"
-	"github.com/lightningnetwork/lnd/input"
-	"github.com/lightningnetwork/lnd/lnrpc"
-	"github.com/lightningnetwork/lnd/lntypes"
-	"github.com/lightningnetwork/lnd/lnwallet"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/proto"
-
 	"github.com/lightninglabs/loop"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightninglabs/loop/staticaddr/address"
@@ -28,6 +29,19 @@ import (
 	"github.com/lightninglabs/loop/staticaddr/script"
 	"github.com/lightninglabs/loop/staticaddr/withdraw"
 	mock_lnd "github.com/lightninglabs/loop/test"
+	"github.com/lightningnetwork/lnd/input"
+	"github.com/lightningnetwork/lnd/lnrpc"
+	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
+	"github.com/lightningnetwork/lnd/lntest/port"
+	"github.com/lightningnetwork/lnd/lntypes"
+	"github.com/lightningnetwork/lnd/lnwallet"
+	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 type staticAddrTestLightningClient struct {
@@ -194,6 +208,15 @@ func newTestStaticAddressContext(t *testing.T, expiry uint32) (*address.Manager,
 	t.Helper()
 
 	mock := mock_lnd.NewMockLnd()
+	return newFundingAddressManager(t, expiry, &mock.LndServices), mock
+}
+
+// newFundingAddressManager uses a local root agreement and the supplied lnd
+// services for receive key derivation, tapscript import and chain events.
+func newFundingAddressManager(t *testing.T, expiry uint32,
+	lnd *lndclient.LndServices) *address.Manager {
+
+	t.Helper()
 	// The mock derives keys from one counter across families. Keep the root
 	// distinct from the receive keys at indexes zero and one used below.
 	_, client := mock_lnd.CreateKey(100)
@@ -216,27 +239,30 @@ func newTestStaticAddressContext(t *testing.T, expiry uint32) (*address.Manager,
 
 	addrMgr, err := address.NewManager(&address.ManagerConfig{
 		Store:         addrStore,
-		WalletKit:     mock.WalletKit,
-		ChainParams:   mock.ChainParams,
-		ChainNotifier: mock.ChainNotifier,
+		WalletKit:     lnd.WalletKit,
+		ChainParams:   lnd.ChainParams,
+		ChainNotifier: lnd.ChainNotifier,
 	}, 1)
 	require.NoError(t, err)
 
 	initChan := make(chan struct{})
+	errChan := make(chan error, 1)
 	go func() {
-		_ = addrMgr.Run(t.Context(), initChan)
+		errChan <- addrMgr.Run(t.Context(), initChan)
 	}()
 	select {
 	case <-initChan:
+	case err := <-errChan:
+		t.Fatalf("start address manager: %v", err)
 	case <-t.Context().Done():
 		t.Fatal("address manager initialization canceled")
 	}
 
-	return addrMgr, mock
+	return addrMgr
 }
 
 // TestNewStaticAddressDoesNotFund verifies address creation never invokes the
-// wallet's SendCoins method, even with the removed funding field on the wire.
+// wallet, even with the removed funding field on the wire.
 func TestNewStaticAddressDoesNotFund(t *testing.T) {
 	t.Parallel()
 
@@ -262,6 +288,205 @@ func TestNewStaticAddressDoesNotFund(t *testing.T) {
 	require.NotEmpty(t, first.Address)
 	require.NotEqual(t, first.Address, second.Address)
 	require.EqualValues(t, 10, first.Expiry)
+}
+
+// fundingWallet places change first so the test exercises outpoint discovery.
+type fundingWallet struct {
+	lndclient.WalletKitClient
+
+	tx    *wire.MsgTx
+	rate  chainfee.SatPerKWeight
+	label string
+	err   error
+	sends int
+
+	// feeRate is the estimate that the wallet reports.
+	feeRate chainfee.SatPerKWeight
+
+	// onSend runs when the wallet receives a payment request, and
+	// sendCtxErr is the state of the request's context after it ran.
+	onSend     func()
+	sendCtxErr error
+}
+
+func (w *fundingWallet) EstimateFeeRate(context.Context, int32) (
+	chainfee.SatPerKWeight, error) {
+
+	return w.feeRate, nil
+}
+
+func (w *fundingWallet) SendOutputs(ctx context.Context, outputs []*wire.TxOut,
+	rate chainfee.SatPerKWeight, label string) (*wire.MsgTx, error) {
+
+	w.sends++
+	if w.onSend != nil {
+		w.onSend()
+	}
+	w.sendCtxErr = ctx.Err()
+	w.rate, w.label = rate, label
+	w.tx = wire.NewMsgTx(2)
+	w.tx.AddTxOut(wire.NewTxOut(5_000, []byte{txscript.OP_TRUE}))
+	for _, out := range outputs {
+		w.tx.AddTxOut(out)
+	}
+	return w.tx, w.err
+}
+
+func TestFundStaticDeposit(t *testing.T) {
+	t.Parallel()
+	setLogger(btclog.Disabled)
+	addrMgr, mock := newTestStaticAddressContext(t, 10)
+	wallet := &fundingWallet{WalletKitClient: mock.WalletKit}
+	server := &swapClientServer{
+		staticAddressManager: addrMgr,
+		lnd:                  &lndclient.LndServices{WalletKit: wallet},
+	}
+
+	const amount = 100_000
+	rate := chainfee.SatPerVByte(3).FeePerKWeight()
+	op, err := server.fundStaticDeposit(t.Context(), amount, rate)
+	require.NoError(t, err)
+	address := strings.TrimPrefix(wallet.label, "Loop static deposit ")
+	addr, err := btcutil.DecodeAddress(address, mock.ChainParams)
+	require.NoError(t, err)
+	pkScript, err := txscript.PayToAddrScript(addr)
+	require.NoError(t, err)
+	require.Len(t, wallet.tx.TxOut, 2)
+	require.Equal(t, wire.NewTxOut(amount, pkScript), wallet.tx.TxOut[1])
+	require.Equal(t, rate, wallet.rate)
+	require.Equal(t, wire.OutPoint{Hash: wallet.tx.TxHash(), Index: 1}, *op)
+
+	// A rate below lnd's relay fee floor is raised to the floor.
+	const belowFloor = chainfee.FeePerKwFloor - 1
+	_, err = server.fundStaticDeposit(t.Context(), amount, belowFloor)
+	require.NoError(t, err)
+	require.Equal(t, chainfee.FeePerKwFloor, wallet.rate)
+
+	// On a lost wallet reply the issued address lets callers check the
+	// transaction without funding another deposit.
+	wallet.err = status.Error(codes.Unavailable, "lost lnd connection")
+	_, err = server.fundStaticDeposit(t.Context(), amount, belowFloor)
+	secondAddress := strings.TrimPrefix(wallet.label, "Loop static deposit ")
+	require.NotEmpty(t, secondAddress)
+	require.NotEqual(t, address, secondAddress)
+	require.ErrorContains(t, err, secondAddress)
+	require.ErrorContains(t, err, "check wallet transactions")
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Equal(t, chainfee.FeePerKwFloor, wallet.rate)
+}
+
+var (
+	fundingTestLnd  = flag.String("lndexec", "", "path to lnd built with wallet RPCs")
+	fundingTestBtcd = flag.String("btcdexec", "", "path to btcd for the test miner")
+)
+
+// startDepositWallet starts a fresh lnd and miner isolated from local wallets.
+func startDepositWallet(t *testing.T) (*lndclient.GrpcLndServices, *rpctest.Harness) {
+	t.Helper()
+	miner, err := rpctest.New(&chaincfg.RegressionNetParams, nil,
+		[]string{"--txindex"}, *fundingTestBtcd)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, miner.TearDown()) })
+	// Activate SegWit and Taproot before funding the wallet.
+	require.NoError(t, miner.SetUp(true, 432))
+	dir := t.TempDir()
+	rpcAddr := fmt.Sprintf("127.0.0.1:%d", port.NextAvailablePort())
+	cfg := miner.RPCConfig()
+	daemon := exec.Command(*fundingTestLnd, "--lnddir="+dir,
+		"--rpclisten="+rpcAddr, "--noseedbackup", "--nolisten", "--norest",
+		"--bitcoin.regtest", "--bitcoin.node=btcd", "--btcd.rpchost="+cfg.Host,
+		"--btcd.rpcuser="+cfg.User, "--btcd.rpcpass="+cfg.Pass,
+		"--btcd.rawrpccert="+hex.EncodeToString(cfg.Certificates))
+	daemon.Stderr = os.Stderr
+	require.NoError(t, daemon.Start())
+	t.Cleanup(func() {
+		_ = daemon.Process.Signal(os.Interrupt)
+		_ = daemon.Wait()
+	})
+	var services *lndclient.GrpcLndServices
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		services, err = lndclient.NewLndServices(&lndclient.LndServicesConfig{
+			LndAddress: rpcAddr, Network: lndclient.NetworkRegtest,
+			TLSPath: filepath.Join(dir, "tls.cert"), BlockUntilChainSynced: true,
+			MacaroonDir: filepath.Join(dir, "data", "chain", "bitcoin", "regtest"),
+			CallerCtx:   t.Context(),
+		})
+		assert.NoError(c, err)
+	}, time.Minute, 100*time.Millisecond)
+	t.Cleanup(services.Close)
+	return services, miner
+}
+
+// confirmDepositTx mines the expected transaction and waits for lnd to
+// process the resulting block before checking its confirmed coins.
+func confirmDepositTx(t *testing.T, miner *rpctest.Harness,
+	services *lndclient.GrpcLndServices, hash *chainhash.Hash) {
+
+	t.Helper()
+	hashes, err := miner.Client.Generate(1)
+	require.NoError(t, err)
+	block, err := miner.Client.GetBlock(hashes[0])
+	require.NoError(t, err)
+	require.Len(t, block.Transactions, 2)
+	require.Equal(t, *hash, block.Transactions[1].TxHash())
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		info, err := services.Client.GetInfo(t.Context())
+		if assert.NoError(c, err) {
+			assert.Equal(c, *hashes[0], info.BestBlockHash)
+		}
+	}, 15*time.Second, 100*time.Millisecond)
+}
+
+// TestStaticDepositFundingAccounts funds a Loop tapscript in a real lnd
+// wallet, then verifies its reported outpoint and subsequent wallet coin selection.
+func TestStaticDepositFundingAccounts(t *testing.T) {
+	if *fundingTestLnd == "" {
+		t.Skip("pass -lndexec and -btcdexec to run the regtest wallet test")
+	}
+	services, miner := startDepositWallet(t)
+	setLogger(btclog.Disabled)
+	ctx := t.Context()
+	rate := chainfee.SatPerVByte(2).FeePerKWeight()
+	addr, err := services.WalletKit.NextAddr(ctx, lnwallet.DefaultAccountName,
+		walletrpc.AddressType_WITNESS_PUBKEY_HASH, false)
+	require.NoError(t, err)
+	script, err := txscript.PayToAddrScript(addr)
+	require.NoError(t, err)
+	funding, err := miner.SendOutputs([]*wire.TxOut{wire.NewTxOut(200_000, script)}, 2)
+	require.NoError(t, err)
+	confirmDepositTx(t, miner, services, funding)
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		coins, err := services.WalletKit.ListUnspent(ctx, 1, 100,
+			lndclient.WithUnspentAccount(lnwallet.DefaultAccountName))
+		if assert.NoError(c, err) {
+			assert.Len(c, coins, 1)
+		}
+	}, 15*time.Second, 100*time.Millisecond)
+	server := &swapClientServer{lnd: &services.LndServices,
+		staticAddressManager: newFundingAddressManager(t, 100, &services.LndServices)}
+	firstOp, err := server.fundStaticDeposit(ctx, 50_000, rate)
+	require.NoError(t, err)
+	confirmDepositTx(t, miner, services, &firstOp.Hash)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		coins, err := server.staticAddressManager.ListUnspent(ctx, 1, 100)
+		if assert.NoError(c, err) && assert.Len(c, coins, 1) {
+			assert.Equal(c, *firstOp, coins[0].OutPoint)
+			assert.EqualValues(c, 50_000, coins[0].Value)
+		}
+	}, 15*time.Second, 100*time.Millisecond)
+
+	// Only the change from the first deposit belongs to the default
+	// account. The second deposit must spend that change.
+	secondOp, err := server.fundStaticDeposit(ctx, 40_000, rate)
+	require.NoError(t, err)
+	tx, err := miner.Client.GetRawTransaction(&secondOp.Hash)
+	require.NoError(t, err)
+	require.Len(t, tx.MsgTx().TxIn, 1)
+	spent := tx.MsgTx().TxIn[0].PreviousOutPoint
+	require.Equal(t, firstOp.Hash, spent.Hash)
+	require.NotEqual(t, *firstOp, spent)
+	require.EqualValues(t, 40_000, tx.MsgTx().TxOut[secondOp.Index].Value)
 }
 
 // TestListStaticAddressDepositsReturnsVisibleDeposits verifies normal deposit

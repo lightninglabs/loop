@@ -10,14 +10,15 @@
       "[{\"hop_hints\":[{\"node_id\":\"022222222222222222222222222222222222222222222222222222222222222222\",\"chan_id\":\"0\",\"cltv_expiry_delta\":80}]}]",
       "250000"
     ],
-    "version": "0.35.0-beta commit= commit_hash=",
+    "env": {},
+    "version": "0.35.4-beta commit= commit_hash=",
     "run_error": "rpc error: code = Unknown desc = invalid hop hint 0 in route hint 0: channel ID is zero",
-    "duration": 4886392,
-    "clock_start_unix": 1787783902
+    "duration": 3982417,
+    "clock_start_unix": 1796039302
   },
   "events": [
     {
-      "time_ms": 0,
+      "time_ms": 1,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -51,7 +52,7 @@
       }
     },
     {
-      "time_ms": 4,
+      "time_ms": 3,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -64,7 +65,7 @@
       }
     },
     {
-      "time_ms": 4,
+      "time_ms": 3,
       "kind": "stderr",
       "data": {
         "lines": [
@@ -73,7 +74,7 @@
       }
     },
     {
-      "time_ms": 4,
+      "time_ms": 3,
       "kind": "exit",
       "data": {
         "run_error": "rpc error: code = Unknown desc = invalid hop hint 0 in route hint 0: channel ID is zero"

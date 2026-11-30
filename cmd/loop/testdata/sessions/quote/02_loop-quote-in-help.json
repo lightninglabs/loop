@@ -1,22 +1,20 @@
 {
   "metadata": {
     "args": [
-      "/home/user/bin/loop",
+      "loop",
       "quote",
       "in",
       "--network",
       "regtest"
     ],
-    "env": {
-      "HOME": "/home/user"
-    },
-    "version": "0.31.7-beta commit=v0.31.7-beta-28-g6d8ddfc59ddc2dcfd1a9b4e4b3c53a9cf15dd845 commit_hash=6d8ddfc59ddc2dcfd1a9b4e4b3c53a9cf15dd845",
-    "duration": 1248128,
-    "clock_start_unix": 1769407086
+    "env": {},
+    "version": "0.35.4-beta commit= commit_hash=",
+    "duration": 621542,
+    "clock_start_unix": 1796032724
   },
   "events": [
     {
-      "time_ms": 1,
+      "time_ms": 0,
       "kind": "stdout",
       "data": {
         "lines": [
@@ -25,64 +23,111 @@
       }
     },
     {
-      "time_ms": 1,
+      "time_ms": 0,
       "kind": "stdout",
       "data": {
         "lines": [
           "   loop quote in - get a quote for the cost of a loop in swap\n",
           "\n",
-          "USAGE:\n"
-        ]
-      }
-    },
-    {
-      "time_ms": 1,
-      "kind": "stdout",
-      "data": {
-        "lines": [
+          "USAGE:\n",
           "   loop quote in amt\n",
           "\n",
-          "DESCRIPTION:\n"
-        ]
-      }
-    },
-    {
-      "time_ms": 1,
-      "kind": "stdout",
-      "data": {
-        "lines": [
-          "   Allows to determine the cost of a swap up front.Either specify an amount or deposit outpoints.\n",
+          "DESCRIPTION:\n",
+          "   Quote a wallet-funded static loop-in by amount, or quote existing deposits by outpoint.\n",
           "\n",
           "OPTIONS:\n"
         ]
       }
     },
     {
-      "time_ms": 1,
+      "time_ms": 0,
       "kind": "stdout",
       "data": {
         "lines": [
-          "   --last_hop string                                        the pubkey of the last hop to use for the quote\n",
-          "   --conf_target uint                                       the target number of blocks the on-chain htlc broadcast by the swap client should confirm within (default: 0)\n",
-          "   --verbose, -v                                            show expanded details (default: false)\n",
-          "   --private                                                generates and passes routehints. Should be used if the connected node is only reachable via private channels (default: false)\n",
-          "   --route_hints string                                     a JSON array of route hints that can each be individually used to assist in reaching the invoice's destination\n",
-          "   --deposit_outpoint string [ --deposit_outpoint string ]  one or more static address deposit outpoints to quote for. Deposit outpoints are not to be used in combination with an amount. Eachadditional outpoint can be added by specifying --deposit_outpoint tx_id:idx"
+          "   --last_hop string                                        "
         ]
       }
     },
     {
-      "time_ms": 1,
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "the pubkey of the last hop to use for the quote\n",
+          "   --conf_target uint                                       the target number of blocks the static deposit funding transaction should confirm within (default: 0)\n",
+          "   --verbose, -v                "
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "                            show expanded details (default: false)\n",
+          "   --private"
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "                                                "
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "generates and passes routehints. Should be used if the connected node is only reachable via private channels (default: false)\n",
+          "   --route_hints string        "
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "                             a JSON array of route hints that can each be individually used to assist in reaching the invoice's destination"
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
       "kind": "stdout",
       "data": {
         "lines": [
           "\n",
-          "   --help, -h                                               show help\n"
+          "   --deposit_outpoint string [ --deposit_outpoint string ]  one or more static address deposit outpoints to quote for. Deposit outpoints are not to be used in combination with an amount. Eachadditional outpoint can be added by specifying --deposit_outpoint tx_id:idx\n",
+          "   --help, -h"
         ]
       }
     },
     {
-      "time_ms": 1,
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "                                               "
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "show help\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 0,
       "kind": "exit",
       "data": {}
     }

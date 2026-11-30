@@ -59,10 +59,14 @@ Run `loop monitor` to monitor the status of a swap.
 ### Loop In
 Use Loop In to convert on-chain bitcoin into spendable Lightning funds.
 
-To execute a Loop In:
-```
-loop in <amt_in_satoshis>
-```
+Run `loop in <amt_in_satoshis>` to fund a fresh static address from the
+connected lnd wallet and swap that deposit. The quote shows the estimated wallet debit,
+Lightning payout, and total fee.
+If loopd reports that funding succeeded but the swap could not start, use
+`loop static in --utxo TXID:INDEX` with the printed outpoint to resume.
+
+For an external wallet, `loop in --external` prints the manual funding and
+swap commands. To swap an existing deposit, use `loop static in`.
 
 ### More info
 

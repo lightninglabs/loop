@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
+	"os"
 	"strconv"
 
-	"github.com/lightninglabs/loop"
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/lightninglabs/loop/labels"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightningnetwork/lnd/routing/route"
@@ -20,8 +22,8 @@ var (
 
 	confTargetFlag = &cli.Uint64Flag{
 		Name: "conf_target",
-		Usage: "the target number of blocks the on-chain htlc " +
-			"broadcast by the swap client should confirm within",
+		Usage: "the target number of blocks the static deposit " +
+			"funding transaction should confirm within",
 	}
 
 	labelFlag = &cli.StringFlag{
@@ -55,17 +57,14 @@ var (
 		Usage:     "perform an on-chain to off-chain swap (loop in)",
 		ArgsUsage: "amt",
 		Description: `
-		Send the amount in satoshis specified by the amt argument 
-		off-chain.
-		
-		By default the swap client will create and broadcast the 
-		on-chain htlc. The fee priority of this transaction can 
-		optionally be set using the conf_target flag. 
+        Fund a fresh static address from the connected lnd wallet, then loop in
+        that deposit. The wallet pays the deposit amount and its mining fee.
+        The Lightning payment is the deposit amount less the Loop service fee.
+        Use --conf_target to set the funding transaction's confirmation target.
 
-		The external flag can be set to publish the on chain htlc 
-		independently. Note that this flag cannot be set with the 
-		conf_target flag.
-		`,
+        Use --external for instructions on funding a deposit independently.
+        Use loop static in to swap existing deposits.
+        `,
 		Flags: []cli.Flag{
 			&cli.Uint64Flag{
 				Name: "amt",
@@ -76,7 +75,7 @@ var (
 			},
 			&cli.BoolFlag{
 				Name:  "external",
-				Usage: "expect htlc to be published externally",
+				Usage: "show how to fund a static address from an external wallet",
 			},
 			confTargetFlag,
 			lastHopFlag,
@@ -91,20 +90,50 @@ var (
 )
 
 func loopIn(ctx context.Context, cmd *cli.Command) error {
-	args := cmd.Args()
-
-	var amtStr string
+	external := cmd.Bool("external")
+	var amount string
 	switch {
-	case cmd.IsSet("amt"):
-		amtStr = strconv.FormatUint(cmd.Uint64("amt"), 10)
-	case cmd.NArg() == 1:
-		amtStr = args.First()
+	case cmd.IsSet("amt") && cmd.NArg() == 0:
+		amount = strconv.FormatUint(cmd.Uint64("amt"), 10)
+	case !cmd.IsSet("amt") && cmd.NArg() == 1:
+		amount = cmd.Args().First()
+	case external && cmd.NArg() == 0:
+		// External funding instructions also work without an amount.
 	default:
-		// Show command help if no arguments and flags were provided.
 		return showCommandHelp(ctx, cmd)
 	}
 
-	amt, err := parseAmt(amtStr)
+	var amt btcutil.Amount
+	if amount != "" {
+		var err error
+		amt, err = parseAmt(amount)
+		if err != nil {
+			return err
+		}
+		if amt == 0 || amt > btcutil.MaxSatoshi {
+			return fmt.Errorf("amount must be between 1 and %d sat",
+				int64(btcutil.MaxSatoshi))
+		}
+	}
+
+	if external {
+		send := "the swap amount"
+		if amount != "" {
+			send = fmt.Sprintf("%d satoshis", amt)
+		}
+		fmt.Println("Run `loop static new` to create a receive address.")
+		fmt.Printf("Send %s to that address from your external wallet.\n", send)
+		fmt.Println("Find the deposit outpoint with `loop static listunspent`.")
+		fmt.Println("Swap it with `loop static in --utxo TXID:INDEX`, adding any swap options to that command.")
+		return nil
+	}
+
+	label := cmd.String(labelFlag.Name)
+	if err := labels.Validate(label); err != nil {
+		return err
+	}
+
+	quoteReq, err := loopInQuoteRequest(cmd, int64(amt), nil)
 	if err != nil {
 		return err
 	}
@@ -115,113 +144,75 @@ func loopIn(ctx context.Context, cmd *cli.Command) error {
 	}
 	defer cleanup()
 
-	external := cmd.Bool("external")
-	htlcConfTarget := int32(cmd.Uint64(confTargetFlag.Name))
-
-	// External and confirmation target are mutually exclusive; either the
-	// on chain htlc is being externally broadcast, or we are creating the
-	// on chain htlc with a desired confirmation target. Fail if both are
-	// set.
-	if external && htlcConfTarget != 0 {
-		return fmt.Errorf("external and conf_target both set")
-	}
-
-	// Validate our label early so that we can fail before getting a quote.
-	label := cmd.String(labelFlag.Name)
-	if err := labels.Validate(label); err != nil {
-		return err
-	}
-
-	var lastHop []byte
-	if cmd.IsSet(lastHopFlag.Name) {
-		lastHopVertex, err := route.NewVertexFromStr(
-			cmd.String(lastHopFlag.Name),
-		)
-		if err != nil {
-			return err
-		}
-
-		lastHop = lastHopVertex[:]
-	}
-
-	// Private and routehints are mutually exclusive as setting private
-	// means we retrieve our own routehints from the connected node.
-	hints, err := validateRouteHints(cmd)
-	if err != nil {
-		return err
-	}
-
-	quoteReq := &looprpc.QuoteRequest{
-		Amt:              int64(amt),
-		ConfTarget:       htlcConfTarget,
-		ExternalHtlc:     external,
-		LoopInLastHop:    lastHop,
-		LoopInRouteHints: hints,
-		Private:          cmd.Bool(privateFlag.Name),
-	}
-
 	quote, err := client.GetLoopInQuote(ctx, quoteReq)
 	if err != nil {
 		return err
 	}
-
-	// For loop in, the fee estimation is handed to lnd which tries to
-	// construct a real transaction to sample realistic fees to pay to the
-	// HTLC. If the wallet doesn't have enough funds to create this TX, we
-	// know it won't have enough to pay the real transaction either. It
-	// makes sense to abort the loop in this case.
-	if !external && quote.HtlcPublishFeeSat ==
-		int64(loop.MinerFeeEstimationFailed) {
-
-		return fmt.Errorf("miner fee estimation not " +
-			"possible, lnd has insufficient funds to " +
-			"create a sample transaction for selected " +
-			"amount")
+	if err := validateWalletFundedQuote(quoteReq, quote); err != nil {
+		return err
 	}
 
-	limits := getInLimits(quote)
-
-	// Skip showing details if configured
 	if !(cmd.Bool("force") || cmd.Bool("f")) {
+		// Combine the static address recovery notice and quote into one
+		// confirmation before a wallet payment is submitted.
+		err := displayNewAddressWarningTo(os.Stdin, os.Stdout, true)
+		if err != nil {
+			return err
+		}
 		err = displayInDetails(quoteReq, quote, cmd.Bool("verbose"))
 		if err != nil {
 			return err
 		}
 	}
 
-	req := &looprpc.LoopInRequest{
+	swap, err := client.LoopIn(ctx, &looprpc.LoopInRequest{
 		Amt:            int64(amt),
-		MaxMinerFee:    int64(limits.maxMinerFee),
-		MaxSwapFee:     int64(limits.maxSwapFee),
-		ExternalHtlc:   external,
-		HtlcConfTarget: htlcConfTarget,
+		MaxSwapFee:     quote.SwapFeeSat,
+		MaxMinerFee:    quote.HtlcPublishFeeSat,
+		HtlcConfTarget: quoteReq.ConfTarget,
+		LastHop:        quoteReq.LoopInLastHop,
 		Label:          label,
 		Initiator:      defaultInitiator,
-		LastHop:        lastHop,
-		RouteHints:     hints,
-		Private:        cmd.Bool(privateFlag.Name),
-	}
-
-	resp, err := client.LoopIn(ctx, req)
+		RouteHints:     quoteReq.LoopInRouteHints,
+		Private:        quoteReq.Private,
+	})
 	if err != nil {
 		return err
 	}
-
-	fmt.Printf("Swap initiated\n")
-	fmt.Printf("ID:           %x\n", resp.IdBytes)
-
-	if resp.HtlcAddressP2Tr != "" {
-		fmt.Printf("HTLC address (P2TR): %v\n", resp.HtlcAddressP2Tr)
-	} else {
-		fmt.Printf("HTLC address (P2WSH): %v\n", resp.HtlcAddressP2Wsh)
-	}
-
-	if resp.ServerMessage != "" {
-		fmt.Printf("Server message: %v\n", resp.ServerMessage)
-	}
-
-	fmt.Println()
-	fmt.Printf("Run `loop monitor` to monitor progress.\n")
-
+	fmt.Printf("Swap initiated\nID:           %x\n", swap.IdBytes)
+	fmt.Println("Run `loop monitor` to monitor progress.")
 	return nil
+}
+
+// loopInQuoteRequest quotes a single new wallet deposit when no existing
+// deposit outpoints were specified.
+func loopInQuoteRequest(cmd *cli.Command, amt int64,
+	outpoints []string) (*looprpc.QuoteRequest, error) {
+
+	target := cmd.Uint64(confTargetFlag.Name)
+	if target > math.MaxInt32 {
+		return nil, fmt.Errorf("conf_target exceeds maximum int32 value")
+	}
+	hints, err := validateRouteHints(cmd)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &looprpc.QuoteRequest{
+		Amt:              amt,
+		ConfTarget:       int32(target),
+		Private:          cmd.Bool(privateFlag.Name),
+		LoopInRouteHints: hints,
+		DepositOutpoints: outpoints,
+	}
+
+	if cmd.IsSet(lastHopFlag.Name) {
+		vertex, err := route.NewVertexFromStr(cmd.String(lastHopFlag.Name))
+		if err != nil {
+			return nil, err
+		}
+		req.LoopInLastHop = vertex[:]
+	}
+
+	return req, nil
 }

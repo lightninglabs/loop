@@ -1,7 +1,7 @@
 {
   "metadata": {
     "args": [
-      "/home/user/bin/loop",
+      "loop",
       "in",
       "--external",
       "--conf_target",
@@ -10,30 +10,28 @@
       "regtest",
       "10000"
     ],
-    "env": {
-      "HOME": "/home/user"
-    },
-    "version": "0.31.7-beta commit=v0.31.7-beta-28-g6d8ddfc59ddc2dcfd1a9b4e4b3c53a9cf15dd845 commit_hash=6d8ddfc59ddc2dcfd1a9b4e4b3c53a9cf15dd845",
-    "run_error": "external and conf_target both set",
-    "duration": 13741983,
-    "clock_start_unix": 1769407086
+    "env": {},
+    "version": "0.35.4-beta commit= commit_hash=",
+    "duration": 501834,
+    "clock_start_unix": 1796032724
   },
   "events": [
     {
-      "time_ms": 13,
-      "kind": "stderr",
+      "time_ms": 0,
+      "kind": "stdout",
       "data": {
         "lines": [
-          "[loop] external and conf_target both set\n"
+          "Run `loop static new` to create a receive address.\n",
+          "Send 10000 satoshis to that address from your external wallet.\n",
+          "Find the deposit outpoint with `loop static listunspent`.\n",
+          "Swap it with `loop static in --utxo TXID:INDEX`, adding any swap options to that command.\n"
         ]
       }
     },
     {
-      "time_ms": 13,
+      "time_ms": 0,
       "kind": "exit",
-      "data": {
-        "run_error": "external and conf_target both set"
-      }
+      "data": {}
     }
   ]
 }

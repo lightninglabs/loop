@@ -8,13 +8,20 @@
       "500000"
     ],
     "env": {},
-    "version": "0.31.7-beta commit=vbump-lndclient-69-g057ef82340ab279a5659ab6ae7edab61448a2acd commit_hash=057ef82340ab279a5659ab6ae7edab61448a2acd",
-    "duration": 2146386627,
-    "clock_start_unix": 1769407086
+    "version": "0.35.4-beta commit= commit_hash=",
+    "duration": 7190334,
+    "clock_start_unix": 1796039302
   },
   "events": [
     {
-      "time_ms": 5,
+      "time_ms": 0,
+      "kind": "stdin",
+      "data": {
+        "text": "y\n"
+      }
+    },
+    {
+      "time_ms": 1,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -36,7 +43,7 @@
       }
     },
     {
-      "time_ms": 444,
+      "time_ms": 6,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/GetLoopInQuote",
@@ -44,7 +51,7 @@
         "message_type": "looprpc.InQuoteResponse",
         "payload": {
           "swap_fee_sat": "1825",
-          "htlc_publish_fee_sat": "3875",
+          "htlc_publish_fee_sat": "280",
           "cltv_delta": 0,
           "conf_target": 6,
           "quoted_amt": "500000"
@@ -52,27 +59,31 @@
       }
     },
     {
-      "time_ms": 445,
+      "time_ms": 6,
       "kind": "stdout",
       "data": {
         "lines": [
-          "Send on-chain:                             500000 sat\n",
-          "Receive off-chain:                         494300 sat\n",
-          "Estimated total fee:                         5700 sat\n",
+          "\n",
+          "WARNING: Be aware that loosing your l402.token file in .loop under your home directory will take your ability to spend funds sent to the static address via loop-ins or withdrawals. You will have to wait until the deposit expires and your loop client sweeps the funds back to your lnd wallet. The deposit expiry could be months in the future.\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 6,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "Estimated wallet debit:                    500280 sat\n",
+          "Receive off-chain:                         498175 sat\n",
+          "Estimated total fee:                         2105 sat\n",
+          "The server may wait for deposit confirmations before paying the Lightning invoice.\n",
           "\n",
           "CONTINUE SWAP? (y/n): "
         ]
       }
     },
     {
-      "time_ms": 1682,
-      "kind": "stdin",
-      "data": {
-        "text": "y\n"
-      }
-    },
-    {
-      "time_ms": 1682,
+      "time_ms": 6,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/LoopIn",
@@ -81,7 +92,7 @@
         "payload": {
           "amt": "500000",
           "max_swap_fee": "1825",
-          "max_miner_fee": "11625",
+          "max_miner_fee": "280",
           "last_hop": "",
           "external_htlc": false,
           "htlc_conf_target": 0,
@@ -93,37 +104,35 @@
       }
     },
     {
-      "time_ms": 2140,
+      "time_ms": 7,
       "kind": "grpc",
       "data": {
         "method": "/looprpc.SwapClient/LoopIn",
         "event": "response",
         "message_type": "looprpc.SwapResponse",
         "payload": {
-          "id": "33b431ce62ab7f8f3ff5e2aee9452ec9aa18713e734ecd79fc9cfb4bd77cc7d8",
-          "id_bytes": "M7QxzmKrf48/9eKu6UUuyaoYcT5zTs15/Jz7S9d8x9g=",
-          "htlc_address": "bcrt1pmtw7fch8de39wxfqunuucudgulkvyxm59epz9p0ph673squ7l2ns3gpcsu",
+          "id": "4f838d8879d46005e4b0fd2814791498ac80e64630223889f372896aa57efaf3",
+          "id_bytes": "T4ONiHnUYAXksP0oFHkUmKyA5kYwIjiJ83KJaqV++vM=",
+          "htlc_address": "",
           "htlc_address_p2wsh": "",
-          "htlc_address_p2tr": "bcrt1pmtw7fch8de39wxfqunuucudgulkvyxm59epz9p0ph673squ7l2ns3gpcsu",
+          "htlc_address_p2tr": "",
           "server_message": ""
         }
       }
     },
     {
-      "time_ms": 2141,
+      "time_ms": 7,
       "kind": "stdout",
       "data": {
         "lines": [
           "Swap initiated\n",
-          "ID:           33b431ce62ab7f8f3ff5e2aee9452ec9aa18713e734ecd79fc9cfb4bd77cc7d8\n",
-          "HTLC address (P2TR): bcrt1pmtw7fch8de39wxfqunuucudgulkvyxm59epz9p0ph673squ7l2ns3gpcsu\n",
-          "\n",
+          "ID:           4f838d8879d46005e4b0fd2814791498ac80e64630223889f372896aa57efaf3\n",
           "Run `loop monitor` to monitor progress.\n"
         ]
       }
     },
     {
-      "time_ms": 2146,
+      "time_ms": 7,
       "kind": "exit",
       "data": {}
     }

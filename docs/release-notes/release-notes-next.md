@@ -30,6 +30,19 @@
 
 #### Breaking Changes
 
+* `loop in` now funds a fresh static address from the connected lnd wallet and
+  swaps that exact deposit. `loop quote in` shows the estimated wallet debit,
+  Lightning payout, and total fee. `loop in --external` prints instructions
+  for manually funding and swapping a deposit. Use `loop monitor` or
+  `loop static listswaps` to track the swap.
+  Direct `GetLoopInQuote` and `LoopIn` callers use the same wallet-funded
+  flow as the CLI. Legacy Autoloop and Easy Autoloop keep their existing
+  dispatch paths.
+  The swap ID that `LoopIn` returns belongs to a static loop-in.
+  `loop swapinfo`, `loop listswaps` and `loop abandonswap` (`SwapInfo`,
+  `ListSwaps` and `AbandonSwap`) cover legacy swaps only and do not find it,
+  and the `htlc_address` fields of the `LoopIn` response are empty.
+
 #### Bug Fixes
 
 * Fix a deadlock in the static address loop-in, withdrawal and open channel

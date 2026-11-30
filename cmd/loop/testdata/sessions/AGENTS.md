@@ -60,12 +60,12 @@ Base URL: `http://127.0.0.1:12345`
 ## Session coverage map
 | Subdir | Commands / scenarios |
 | --- | --- |
-| `basic-swaps/` | `loop out` (success), `loop in` (success), `loop monitor` |
+| `basic-swaps/` | `loop out` (success), wallet-funded `loop in` (GetLoopInQuote, LoopIn), `loop monitor` |
 | `getinfo/` | `loop getinfo` |
 | `instantout/` | `loop reservations list`, `loop instantout` (ALL + confirm), `loop instantout` (channel flag), `loop instantout` (select index), `loop instantout` (no confirmed reservations), `loop instantout` (cancel), `loop instantout` (invalid selection), `loop listinstantouts` |
 | `l402/` | `loop listauth`, `loop fetchl402` |
 | `liquidity/` | `loop getparams`, `loop setparams` (no flags, feepercent, conflict, many flags/categories, destaddr, account, includeallpeers; includes error cases), `loop setrule` (missing threshold, no args, incoming/outgoing/type in/out, clear), `loop suggestswaps` (error + success) |
-| `loopin/` | `loop in` (invalid amount), `loop in` (external + conf_target error), `loop in` (route_hints + private error), `loop in` (external cancel + verbose, last_hop/amt flag), `loop in` (external force) |
+| `loopin/` | `loop in` (invalid amount, route_hints + private error), `loop in --external` (instructions with conf_target, last_hop, verbose or force) |
 | `loopout/` | `loop out` (forced success), `loop out` (invalid amount), `loop out` (addr + account error), `loop out` (invalid account address type), `loop out` (amt flag + channel + max routing fee + payment timeout), `loop out` (addr flag), `loop out` (positional addr), `loop out` (account + account_addr_type) |
 | `misc/` | `loop terms` |
 | `quote/` | `loop quote out` (success + verbose), `loop quote in` (help + verbose), `loop quote out` (help), `loop quote in` (deposit_outpoint success), `loop quote in` (positional + last_hop) |
@@ -76,6 +76,8 @@ Base URL: `http://127.0.0.1:12345`
 | `static-labels/` | `loop static new --label` (fresh receive address), `loop static listunspent` and alias `l` label display, `loop static listdeposits` (address and funding-tx labels), `loop static updatelabel` (relabel to `ops`, repeat the same update, clear label, reapply `treasury`, unknown address error) |
 | `static-filters/` | `loop static listdeposits --filter ...` for each state (deposited/withdrawing/withdrawn/looping_in/looped_in/publish_expired_deposit/sweep_htlc_timeout/htlc_timeout_swept/wait_for_expiry_sweep/expired/failed) |
 | `swaps/` | `loop listswaps` (success + conflicting filters + loop_out_only filters + loop_in_only), `loop swapinfo` (success + invalid id + id flag errors), `loop abandonswap` (help + invalid id + success) |
+
+The wallet-funded command and quote sessions exercise the CLI against a loopback test RPC server with temporary regtest credentials. The real wallet funding path is covered by `TestStaticDepositFundingAccounts` in `loopd`.
 
 ## Missing / not covered yet
 - `loop stop` (would terminate loopd; replay expects a live gRPC server).

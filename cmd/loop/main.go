@@ -446,20 +446,6 @@ func extractPathArgs(cmd *cli.Command) (string, string, error) {
 	return tlsCertPath, macPath, nil
 }
 
-type inLimits struct {
-	maxMinerFee btcutil.Amount
-	maxSwapFee  btcutil.Amount
-}
-
-func getInLimits(quote *looprpc.InQuoteResponse) *inLimits {
-	return &inLimits{
-		// Apply a multiplier to the estimated miner fee, to not get
-		// the swap canceled because fees increased in the mean time.
-		maxMinerFee: btcutil.Amount(quote.HtlcPublishFeeSat) * 3,
-		maxSwapFee:  btcutil.Amount(quote.SwapFeeSat),
-	}
-}
-
 type outLimits struct {
 	maxSwapRoutingFee   btcutil.Amount
 	maxPrepayRoutingFee btcutil.Amount
@@ -493,14 +479,11 @@ func getOutLimits(amt btcutil.Amount,
 func displayInDetails(req *looprpc.QuoteRequest,
 	resp *looprpc.InQuoteResponse, verbose bool) error {
 
-	if req.ExternalHtlc {
-		fmt.Printf("On-chain fee for external loop in is not " +
-			"included.\nSufficient fees will need to be paid " +
-			"when constructing the transaction in the external " +
-			"wallet.\n\n")
-	}
-
 	printQuoteInResp(req, resp, verbose)
+	if !req.AutoSelectDeposits && len(req.DepositOutpoints) == 0 {
+		fmt.Println("The server may wait for deposit confirmations " +
+			"before paying the Lightning invoice.")
+	}
 
 	fmt.Printf("\nCONTINUE SWAP? (y/n): ")
 
@@ -706,31 +689,29 @@ func readMacaroon(macPath string) (grpc.DialOption, error) {
 		return nil, fmt.Errorf("unable to decode macaroon: %v", err)
 	}
 
-	macConstraints := []macaroons.Constraint{
-		// We add a time-based constraint to prevent replay of the
-		// macaroon. It's good for 60 seconds by default to make up for
-		// any discrepancy between client and server clocks, but leaking
-		// the macaroon before it becomes invalid makes it possible for
-		// an attacker to reuse the macaroon. In addition, the validity
-		// time of the macaroon is extended by the time the server clock
-		// is behind the client clock, or shortened by the time the
-		// server clock is ahead of the client clock (or invalid
-		// altogether if, in the latter case, this time is more than 60
-		// seconds).
-		macaroons.TimeoutConstraint(defaultMacaroonTimeout),
-	}
+	return grpc.WithPerRPCCredentials(timedMacaroon{mac}), nil
+}
 
-	// Apply constraints to the macaroon.
-	constrainedMac, err := macaroons.AddConstraints(mac, macConstraints...)
+// timedMacaroon adds the usual short-lived caveat when each RPC starts. A
+// wallet-funded loop-in may spend longer than the caveat lifetime at the
+// confirmation prompt before the subsequent swap request.
+type timedMacaroon struct {
+	mac *macaroon.Macaroon
+}
+
+func (m timedMacaroon) RequireTransportSecurity() bool {
+	return true
+}
+
+func (m timedMacaroon) GetRequestMetadata(ctx context.Context,
+	uri ...string) (map[string]string, error) {
+
+	constrained, err := macaroons.AddConstraints(
+		m.mac, macaroons.TimeoutConstraint(defaultMacaroonTimeout),
+	)
 	if err != nil {
 		return nil, err
 	}
-
-	// Now we append the macaroon credentials to the dial options.
-	cred, err := macaroons.NewMacaroonCredential(constrainedMac)
-	if err != nil {
-		return nil, fmt.Errorf("error creating macaroon credential: %v",
-			err)
-	}
-	return grpc.WithPerRPCCredentials(cred), nil
+	cred := macaroons.MacaroonCredential{Macaroon: constrained}
+	return cred.GetRequestMetadata(ctx, uri...)
 }
