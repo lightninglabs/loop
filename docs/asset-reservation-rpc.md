@@ -38,6 +38,15 @@ including after expiry. It must never create a fresh bill or reprice it.
 Changing the asset, amount, or key under the same ID is rejected. A fresh quote
 requires a new purchase ID. Old unpaid quotes expire automatically.
 
+For an exact-ID purchase, sync the issuance to the buyer's tapd before
+requesting a quote. A reissuance also needs its group anchor. If tapd lacks
+the issuance, the purchase ends in `QuoteFailed` before the probe or prepay.
+After syncing, retry with a new purchase ID. The failed attempt remains
+listed, and tapd can verify the new delivery with read-only access.
+For a group-key quote, a buyer
+missing an issuance can allow inserts for that group's issuance universe so
+tapd can register the proofs supplied with the quote.
+
 Before saving a new purchase, the server checks funding capacity. A shortage
 returns `OutOfRange` with `amount above current maximum`. The client saves
 `QuoteRejected`, a terminal state visible through local `Get` and `List`;
