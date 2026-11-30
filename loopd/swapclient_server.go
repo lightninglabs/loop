@@ -24,8 +24,12 @@ import (
 	"github.com/lightninglabs/aperture/l402"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/taproot-assets/rfqmath"
+	"github.com/lightningnetwork/lnd/input"
+	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
 	"github.com/lightningnetwork/lnd/lntypes"
+	"github.com/lightningnetwork/lnd/lnwallet"
+	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
 	"github.com/lightningnetwork/lnd/queue"
 	"github.com/lightningnetwork/lnd/routing/route"
 	"github.com/lightningnetwork/lnd/zpay32"
@@ -61,9 +65,25 @@ const (
 	minConfTarget = 2
 
 	defaultLoopdInitiator = "loopd"
+
+	// staticDepositWaitTimeout is how long LoopIn waits for the deposit
+	// manager to report the deposit that it just funded.
+	staticDepositWaitTimeout = time.Minute
+
+	// staticDepositWaitInterval is the time between two attempts to find
+	// the funded deposit.
+	staticDepositWaitInterval = 2 * time.Second
+
+	// staticLoopInStartTimeout bounds the steps of LoopIn that follow the
+	// funding of the deposit: finding the deposit and starting its swap.
+	// These steps do not end with the caller's request.
+	staticLoopInStartTimeout = 3 * time.Minute
 )
 
 var (
+	errExternalLoopIn = status.Error(codes.InvalidArgument,
+		"use NewStaticAddress and StaticAddressLoopIn for external funding")
+
 	// errIncorrectChain is returned when the format of the
 	// destination address provided does not match the active chain.
 	errIncorrectChain = errors.New("invalid address format for the " +
@@ -104,7 +124,7 @@ type swapClientServer struct {
 	staticAddressManager *address.Manager
 	depositManager       staticAddressDepositManager
 	withdrawalManager    *withdraw.Manager
-	staticLoopInManager  *loopin.Manager
+	staticLoopInManager  staticSwapManager
 	openChannelManager   *openchannel.Manager
 	assetClient          *assets.TapdClient
 	swaps                map[lntypes.Hash]loop.SwapInfo
@@ -123,6 +143,13 @@ type swapClientServer struct {
 type loopInQuoter interface {
 	LoopInQuote(context.Context, *loop.LoopInQuoteRequest) (
 		*loop.LoopInQuote, error)
+}
+
+// staticSwapManager is the static swap backend used by the public RPCs.
+type staticSwapManager interface {
+	GetAllSwaps(context.Context) ([]*loopin.StaticAddressLoopIn, error)
+	DeliverLoopInRequest(context.Context, *loop.StaticAddressLoopInRequest) (
+		*loopin.StaticAddressLoopIn, error)
 }
 
 // staticAddressDepositManager is the deposit manager behavior required by the
@@ -1078,6 +1105,24 @@ func (s *swapClientServer) GetLoopInTerms(ctx context.Context,
 func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 	req *looprpc.QuoteRequest) (*looprpc.InQuoteResponse, error) {
 
+	quote, err := s.getLoopInQuote(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return quote.InQuoteResponse, nil
+}
+
+type loopInQuote struct {
+	*looprpc.InQuoteResponse
+
+	// fundingFeeRate is the fee rate for the transaction that funds the
+	// deposit of a wallet-funded quote.
+	fundingFeeRate chainfee.SatPerKWeight
+}
+
+func (s *swapClientServer) getLoopInQuote(ctx context.Context,
+	req *looprpc.QuoteRequest) (*loopInQuote, error) {
+
 	infof("Loop in quote request received")
 
 	var (
@@ -1097,12 +1142,11 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 		return nil, err
 	}
 
-	// The fast flag is only available for static loop in quote requests.
-	if req.Fast {
-		if !autoSelectDeposits && len(req.DepositOutpoints) == 0 {
-			return nil, fmt.Errorf("fast flag is only " +
-				"available for static address requests")
-		}
+	walletFunded := !autoSelectDeposits && len(req.DepositOutpoints) == 0
+	if walletFunded && (req.Amt < int64(lnwallet.DustLimitForSize(input.P2TRSize)) ||
+		req.Amt > btcutil.MaxSatoshi) {
+
+		return nil, status.Error(codes.InvalidArgument, "invalid deposit amount")
 	}
 
 	// Both static address quote paths require fresh deposit information,
@@ -1122,10 +1166,14 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 		currentHeight = info.BlockHeight
 	}
 
-	// If deposits should be automatically selected, we do so and count the
-	// number of deposits to quote for.
+	// The static quote depends on how many deposits the swap will spend.
 	numDeposits := 0
-	if autoSelectDeposits {
+	switch {
+	case walletFunded:
+		// The wallet will create exactly one output for the swap.
+		numDeposits = 1
+
+	case autoSelectDeposits:
 		deposits, err := s.depositManager.GetActiveDepositsInState(
 			deposit.Deposited,
 		)
@@ -1143,7 +1191,8 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 		}
 
 		numDeposits = len(selectedDeposits)
-	} else if len(req.DepositOutpoints) > 0 {
+
+	case len(req.DepositOutpoints) > 0:
 		selectedDeposits, ok := s.depositManager.AllStringOutpointsActiveDeposits(
 			req.DepositOutpoints, deposit.Deposited,
 		)
@@ -1213,12 +1262,68 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 		return nil, err
 	}
 
-	return &looprpc.InQuoteResponse{
+	resp := &loopInQuote{InQuoteResponse: &looprpc.InQuoteResponse{
 		HtlcPublishFeeSat: int64(quote.MinerFee),
 		SwapFeeSat:        int64(quote.SwapFee),
 		ConfTarget:        htlcConfTarget,
 		QuotedAmt:         int64(selectedAmount),
-	}, nil
+	}}
+	if walletFunded {
+		estimate, err := s.estimateStaticDepositFee(
+			ctx, req.Amt, htlcConfTarget,
+		)
+		if err != nil {
+			return nil, err
+		}
+		resp.HtlcPublishFeeSat = estimate.FeeSat
+
+		// The dry run reports its rate in whole sat/vbyte, so the
+		// unrounded rate is requested for the funding transaction.
+		// The total fee depends on the wallet inputs selected at
+		// broadcast.
+		resp.fundingFeeRate, err = s.lnd.WalletKit.EstimateFeeRate(
+			ctx, htlcConfTarget,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("estimate deposit funding "+
+				"fee rate: %w", err)
+		}
+	}
+
+	return resp, nil
+}
+
+// estimateStaticDepositFee asks lnd to dry-run coin selection for a Taproot
+// payment of the requested amount. The estimator uses the default account and
+// confirmed inputs, just like the funding operation. It never issues an address.
+func (s *swapClientServer) estimateStaticDepositFee(ctx context.Context,
+	amount int64, target int32) (*lnrpc.EstimateFeeResponse, error) {
+
+	addr, err := btcutil.NewAddressTaproot(
+		make([]byte, 32), s.lnd.ChainParams,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	walletCtx, timeout, wallet := s.lnd.Client.RawClientWithMacAuth(ctx)
+	walletCtx, cancel := context.WithTimeout(walletCtx, timeout)
+	defer cancel()
+
+	estimate, err := wallet.EstimateFee(walletCtx, &lnrpc.EstimateFeeRequest{
+		AddrToAmount: map[string]int64{addr.String(): amount},
+		TargetConf:   target,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("estimate deposit funding fee: %w", err)
+	}
+	if estimate.GetFeeSat() <= 0 || estimate.GetSatPerVbyte() == 0 {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"invalid deposit fee estimate %d sat at %d sat/vbyte",
+			estimate.GetFeeSat(), estimate.GetSatPerVbyte())
+	}
+
+	return estimate, nil
 }
 
 // unmarshallRouteHints unmarshalls a list of route hints.
@@ -1327,69 +1432,109 @@ func (s *swapClientServer) Probe(ctx context.Context,
 func (s *swapClientServer) LoopIn(ctx context.Context,
 	in *looprpc.LoopInRequest) (*looprpc.SwapResponse, error) {
 
-	infof("Loop in request received")
+	if in.ExternalHtlc {
+		return nil, errExternalLoopIn
+	}
+	if err := labels.Validate(in.Label); err != nil {
+		return nil, err
+	}
+	// Refresh both estimates before moving funds. Direct RPC callers
+	// need not have requested a quote first.
+	quote, err := s.getLoopInQuote(ctx, &looprpc.QuoteRequest{
+		Amt: in.Amt, ConfTarget: in.HtlcConfTarget,
+		LoopInLastHop: in.LastHop, LoopInRouteHints: in.RouteHints,
+		Private: in.Private,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if quote.HtlcPublishFeeSat > in.MaxMinerFee ||
+		quote.SwapFeeSat > in.MaxSwapFee {
 
-	selectDeposits := false
-	numDeposits := uint32(0)
-	htlcConfTarget, err := validateLoopInRequest(
-		in.HtlcConfTarget, in.ExternalHtlc, numDeposits,
-		btcutil.Amount(in.Amt), selectDeposits,
+		return nil, status.Error(codes.FailedPrecondition,
+			"deposit funding or swap fee exceeds the requested limit")
+	}
+	outpoint, err := s.fundStaticDeposit(
+		ctx, in.Amt, quote.fundingFeeRate,
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	// Check that the label is valid.
-	if err := labels.Validate(in.Label); err != nil {
-		return nil, err
-	}
+	// The deposit is funded, so the remaining steps no longer end with
+	// the caller's request. A caller that disconnects or times out would
+	// otherwise leave the deposit without a swap.
+	ctx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx), staticLoopInStartTimeout,
+	)
+	defer cancel()
 
-	routeHints, err := unmarshallRouteHints(in.RouteHints)
-	if err != nil {
-		return nil, err
-	}
-
-	req := &loop.LoopInRequest{
-		Amount:         btcutil.Amount(in.Amt),
-		MaxMinerFee:    btcutil.Amount(in.MaxMinerFee),
-		MaxSwapFee:     btcutil.Amount(in.MaxSwapFee),
-		HtlcConfTarget: htlcConfTarget,
-		ExternalHtlc:   in.ExternalHtlc,
-		Label:          in.Label,
-		Initiator:      in.Initiator,
-		Private:        in.Private,
-		RouteHints:     routeHints,
-	}
-	if in.LastHop != nil {
-		lastHop, err := route.NewVertexFromBytes(in.LastHop)
-		if err != nil {
-			return nil, err
+	outpoints := []string{outpoint.String()}
+	err = s.waitForStaticDeposit(ctx, outpoints)
+	if err == nil {
+		var swap *loopin.StaticAddressLoopIn
+		swap, err = s.startStaticLoopIn(ctx, &looprpc.StaticAddressLoopInRequest{
+			Amount:             in.Amt,
+			Outpoints:          outpoints,
+			MaxSwapFeeSatoshis: in.MaxSwapFee,
+			LastHop:            in.LastHop,
+			Label:              in.Label,
+			Initiator:          in.Initiator,
+			RouteHints:         in.RouteHints,
+			Private:            in.Private,
+		})
+		if err == nil {
+			return &looprpc.SwapResponse{
+				Id:      swap.SwapHash.String(), //nolint:staticcheck
+				IdBytes: swap.SwapHash[:],
+			}, nil
 		}
-		req.LastHop = &lastHop
 	}
-	swapInfo, err := s.impl.LoopIn(ctx, req)
-	if err != nil {
-		errorf("Loop in: %v", err)
-		return nil, err
-	}
+	errorf("Loop in: deposit %v was funded but its swap did not start: %v",
+		outpoint, err)
 
-	response := &looprpc.SwapResponse{
-		Id:            swapInfo.SwapHash.String(),
-		IdBytes:       swapInfo.SwapHash[:],
-		ServerMessage: swapInfo.ServerMessage,
-	}
+	return nil, fmt.Errorf("deposit %s was funded: %w. Check "+
+		"`loop static listswaps` and resume an available deposit with "+
+		"`loop static in --utxo %s`", outpoint, err, outpoint)
+}
 
-	if loopdb.CurrentProtocolVersion() < loopdb.ProtocolVersionHtlcV3 {
-		p2wshAddr := swapInfo.HtlcAddressP2WSH.String()
-		response.HtlcAddress = p2wshAddr //nolint:staticcheck
-		response.HtlcAddressP2Wsh = p2wshAddr
-	} else {
-		p2trAddr := swapInfo.HtlcAddressP2TR.String()
-		response.HtlcAddress = p2trAddr //nolint:staticcheck
-		response.HtlcAddressP2Tr = p2trAddr
-	}
+// waitForStaticDeposit allows the deposit manager to discover the wallet
+// output before initiating the static swap against that same output. It asks
+// the deposit manager to reconcile with lnd right away instead of waiting for
+// the manager's next poll.
+func (s *swapClientServer) waitForStaticDeposit(ctx context.Context,
+	outpoints []string) error {
 
-	return response, nil
+	ctx, cancel := context.WithTimeout(ctx, staticDepositWaitTimeout)
+	defer cancel()
+	tick := time.Tick(staticDepositWaitInterval)
+	for {
+		// The funds are already sent, so a failed refresh is retried
+		// until the deadline. The refresh can also discover the
+		// deposit and still return an error, for example while lnd
+		// has no stable confirmation height, so the deposit is looked
+		// up either way.
+		refreshErr := s.depositManager.EnsureDepositsFresh(ctx)
+		_, active := s.depositManager.AllStringOutpointsActiveDeposits(
+			outpoints, deposit.Deposited,
+		)
+		if active {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			if refreshErr == nil ||
+				errors.Is(refreshErr, ctx.Err()) {
+
+				return ctx.Err()
+			}
+
+			return fmt.Errorf("%w: last deposit refresh: %w",
+				ctx.Err(), refreshErr)
+
+		case <-tick:
+		}
+	}
 }
 
 // GetL402Tokens returns all tokens that are contained in the L402 token store.
@@ -1949,6 +2094,57 @@ func (s *swapClientServer) UpdateStaticAddressLabel(ctx context.Context,
 		StaticAddress: staticAddress.String(),
 		Label:         label,
 	}, nil
+}
+
+// fundStaticDeposit sends the quoted amount and returns its exact wallet outpoint.
+func (s *swapClientServer) fundStaticDeposit(ctx context.Context, amount int64,
+	feeRate chainfee.SatPerKWeight) (*wire.OutPoint, error) {
+
+	// The address is issued without a label.
+	addr, _, err := s.staticAddressManager.NewAddress(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	script, err := txscript.PayToAddrScript(addr)
+	if err != nil {
+		return nil, err
+	}
+
+	// Lnd rejects a rate below its relay fee floor.
+	feeRate = max(feeRate, chainfee.FeePerKwFloor)
+
+	infof("Loop in: funding static deposit of %d sat to %v at %v", amount,
+		addr, feeRate)
+
+	// Lnd does not stop a send that it has received, so the caller's
+	// cancellation is ignored here. Otherwise a caller that goes away
+	// could hide a transaction that was broadcast. The lnd client still
+	// applies its own timeout.
+	tx, err := s.lnd.WalletKit.SendOutputs(
+		context.WithoutCancel(ctx),
+		[]*wire.TxOut{wire.NewTxOut(amount, script)}, feeRate,
+		"Loop static deposit "+addr.String(),
+	)
+	if err != nil {
+		errorf("Loop in: funding static deposit to %v: %v", addr, err)
+
+		// A lost reply can follow a successful broadcast.
+		return nil, fmt.Errorf("funding %s: check wallet transactions "+
+			"before retrying: %w", addr, err)
+	}
+
+	idx := slices.IndexFunc(tx.TxOut, func(out *wire.TxOut) bool {
+		return out.Value == amount && bytes.Equal(out.PkScript, script)
+	})
+	if idx < 0 {
+		return nil, fmt.Errorf("wallet transaction %s missing deposit "+
+			"to %s: check wallet transactions before retrying",
+			tx.TxHash(), addr)
+	}
+	outpoint := &wire.OutPoint{Hash: tx.TxHash(), Index: uint32(idx)}
+	infof("Loop in: funded static deposit %v", outpoint)
+
+	return outpoint, nil
 }
 
 // ListUnspentDeposits returns a list of utxos behind the static address.
@@ -2664,6 +2860,17 @@ func (s *swapClientServer) StaticAddressLoopIn(ctx context.Context,
 	in *looprpc.StaticAddressLoopInRequest) (
 	*looprpc.StaticAddressLoopInResponse, error) {
 
+	swap, err := s.startStaticLoopIn(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return s.rpcStaticAddressLoopInResponse(ctx, swap)
+}
+
+// startStaticLoopIn dispatches a deposit-backed swap for either public RPC.
+func (s *swapClientServer) startStaticLoopIn(ctx context.Context,
+	in *looprpc.StaticAddressLoopInRequest) (*loopin.StaticAddressLoopIn, error) {
+
 	infof("Static loop-in request received")
 
 	routeHints, err := unmarshallRouteHints(in.RouteHints)
@@ -2698,12 +2905,7 @@ func (s *swapClientServer) StaticAddressLoopIn(ctx context.Context,
 		req.LastHop = &lastHop
 	}
 
-	loopIn, err := s.staticLoopInManager.DeliverLoopInRequest(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-
-	return s.rpcStaticAddressLoopInResponse(ctx, loopIn)
+	return s.staticLoopInManager.DeliverLoopInRequest(ctx, req)
 }
 
 func (s *swapClientServer) rpcStaticAddressLoopInResponse(ctx context.Context,
@@ -3206,12 +3408,15 @@ func validateConfTarget(target, defaultTarget int32) (int32, error) {
 	}
 }
 
-// validateLoopInRequest fails if the mutually exclusive conf target and
-// external parameters are both set. It returns the confirmation target of the
-// legacy loop-in.
+// validateLoopInRequest validates the deposit selection and returns the
+// confirmation target for a wallet-funded deposit.
 func validateLoopInRequest(htlcConfTarget int32, external bool,
 	numDeposits uint32, amount btcutil.Amount,
 	autoSelectDeposits bool) (int32, error) {
+
+	if external {
+		return 0, errExternalLoopIn
+	}
 
 	if amount < 0 {
 		return 0, errors.New("amount cannot be negative")
@@ -3225,19 +3430,6 @@ func validateLoopInRequest(htlcConfTarget int32, external bool,
 	if autoSelectDeposits && numDeposits > 0 {
 		return 0, errors.New("cannot auto-select deposits while " +
 			"providing deposits at the same time")
-	}
-
-	// If the htlc is going to be externally set, the htlcConfTarget should
-	// not be set, because it has no relevance when the htlc is external.
-	if external && htlcConfTarget != 0 {
-		return 0, errors.New("external and htlc conf target cannot " +
-			"both be set")
-	}
-
-	// If the htlc is being externally published, we do not need to set a
-	// confirmation target.
-	if external {
-		return 0, nil
 	}
 
 	// If the loop in uses static address deposits, we do not need to set a
