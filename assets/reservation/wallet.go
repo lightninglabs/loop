@@ -24,7 +24,7 @@ type ReservationKeys interface {
 // It never asks the server whether the client can use its reservation.
 type WalletVerifier struct {
 	Keys      ReservationKeys
-	Tap       ProofVerifier
+	Tap       ProofClient
 	Chain     *ChainReader
 	Params    *address.ChainParams
 	KeyFamily int32
@@ -95,7 +95,11 @@ func (w *WalletVerifier) Verify(ctx context.Context, r *Reservation,
 	if err := w.Chain.CheckAnchorBlock(ctx, raw); err != nil {
 		return result, err
 	}
-	terminal, err := VerifyReservationProof(ctx, w.Tap, kit, raw,
+	verifier, err := w.issuanceVerifier(ctx, r.AssetID)
+	if err != nil {
+		return result, err
+	}
+	terminal, err := VerifyReservationProof(ctx, verifier, kit, raw,
 		*r.FundingOutpoint, r.Amount)
 	if err != nil {
 		return result, err
@@ -122,7 +126,6 @@ func (w *WalletVerifier) Verify(ctx context.Context, r *Reservation,
 // block the node cannot serve yet is a temporary error. A different block at
 // that height means the proof does not belong to the active chain.
 func (c *ChainReader) CheckAnchorBlock(ctx context.Context, raw []byte) error {
-
 	if len(raw) == 0 || len(raw) > maxReservationProofSize {
 		return ErrInvalidReservation
 	}

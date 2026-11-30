@@ -8,6 +8,8 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   verify its funding proof against the agreed CSV contract, and resume a
   pending purchase after restarting. Buyers can request an exact issuance or
   a fungible asset group and verify both quoted issuances before payment.
+  Exact-ID purchases require the issuance in the buyer's local tapd before
+  approval. A synced buyer can verify delivery with read-only access.
   A reorg that invalidates a delivered proof withdraws its readiness and
   advertised deadlines. Delivery must precede the execution cutoff, and a
   reservation expires once the cutoff is reached. On mainnet the client

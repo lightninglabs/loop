@@ -39,6 +39,8 @@ func (v reservationProofVerifier) GetInfo(context.Context,
 }
 
 type issuanceProofClient struct {
+	ProofClient
+
 	request   *universerpc.AssetProof
 	calls     []string
 	insertErr error
@@ -225,9 +227,7 @@ func TestReservationProofBinding(t *testing.T) {
 			node := &issuanceProofClient{valid: true}
 			_, err = VerifyReservationProof(
 				t.Context(),
-				tapProofVerifier{
-					tap: node,
-				},
+				NewTapProofVerifier(node),
 				kit,
 				encoded.Bytes(),
 				p.OutPoint(),

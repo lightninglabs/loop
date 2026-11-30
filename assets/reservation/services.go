@@ -89,6 +89,9 @@ type ReservationVerifier interface {
 	// against the requested group before probing or paying.
 	VerifyGroup(context.Context, *swapserverrpc.AssetReservationQuote) error
 
+	// CheckIssuance confirms the local tapd knows the exact issuance.
+	CheckIssuance(context.Context, [32]byte) error
+
 	// Verify checks the supplied asset proof against the reservation's
 	// terms, keys, and funding output, and checks its anchor against the
 	// local chain. It returns the observed funding status; the caller must
