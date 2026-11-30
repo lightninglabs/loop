@@ -63,6 +63,8 @@ http:
       body: "*"
     - selector: looprpc.SwapClient.ListStaticAddressDeposits
       get: "/v1/staticaddr/deposits"
+    - selector: looprpc.SwapClient.ListStaticAddresses
+      get: "/v1/staticaddr/addresses"
     - selector: looprpc.SwapClient.ListStaticAddressWithdrawals
       get: "/v1/staticaddr/withdrawals"
     - selector: looprpc.SwapClient.ListStaticAddressSwaps

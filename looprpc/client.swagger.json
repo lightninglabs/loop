@@ -901,6 +901,88 @@
         ]
       }
     },
+    "/v1/staticaddr/addresses": {
+      "get": {
+        "summary": "loop: `static listaddresses`\nListStaticAddresses lists saved static addresses, including addresses that\nhave never received a deposit. Each page reads a fresh database snapshot\nand orders addresses by ID.",
+        "operationId": "SwapClient_ListStaticAddresses",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/looprpcListStaticAddressesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "labels",
+            "description": "Match any of these exact, case-sensitive address labels. Omit labels to\nlist every address. An empty string matches unlabeled addresses.",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "include_deposits",
+            "description": "Include visible deposits and look up their funding transaction labels.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "state_filter",
+            "description": "Limit nested deposits to this state. Requires include_deposits. An\naddress still appears when none of its deposits match.\n\n - UNKNOWN_STATE: UNKNOWN_STATE is the default state of a deposit.\n - DEPOSITED: DEPOSITED indicates that the deposit has been sufficiently confirmed on\nchain.\n - WITHDRAWING: WITHDRAWING indicates that the deposit is currently being withdrawn. It\nflips to WITHDRAWN once the withdrawal transaction has been sufficiently\nconfirmed.\n - WITHDRAWN: WITHDRAWN indicates that the deposit has been withdrawn.\n - LOOPING_IN: LOOPING_IN indicates that the deposit is currently being used in a static\naddress loop-in swap.\n - LOOPED_IN: LOOPED_IN indicates that the deposit was used in a static address loop-in\nswap.\n - SWEEP_HTLC_TIMEOUT: SWEEP_HTLC_TIMEOUT indicates that the deposit is part of an active loop-in\nof which the respective htlc was published by the server and the timeout\npath has opened up for the client to sweep.\n - HTLC_TIMEOUT_SWEPT: HTLC_TIMEOUT_SWEPT indicates that the timeout path of the htlc has been\nswept by the client.\n - PUBLISH_EXPIRED: PUBLISH_EXPIRED indicates that the deposit has expired and the sweep\ntransaction has been published.\n - WAIT_FOR_EXPIRY_SWEEP: WAIT_FOR_EXPIRY_SWEEP indicates that the deposit has expired and the sweep\ntransaction has not yet been sufficiently confirmed.\n - EXPIRED: EXPIRED indicates that the deposit has expired and the sweep transaction\nhas been sufficiently confirmed.\n - OPENING_CHANNEL: OPENING_CHANNEL indicates that the channel open in which the deposit was\nused is in progress.\n - CHANNEL_PUBLISHED: CHANNEL_PUBLISHED indicates that the channel open was finalized and\npublished and that it should be managed from lnd from now on.",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "UNKNOWN_STATE",
+              "DEPOSITED",
+              "WITHDRAWING",
+              "WITHDRAWN",
+              "LOOPING_IN",
+              "LOOPED_IN",
+              "SWEEP_HTLC_TIMEOUT",
+              "HTLC_TIMEOUT_SWEPT",
+              "PUBLISH_EXPIRED",
+              "WAIT_FOR_EXPIRY_SWEEP",
+              "EXPIRED",
+              "OPENING_CHANNEL",
+              "CHANNEL_PUBLISHED"
+            ],
+            "default": "UNKNOWN_STATE"
+          },
+          {
+            "name": "after_id",
+            "description": "Resume after the address ID returned in the previous page's\nnext_after_id. The maximum address ID is 2147483647.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "name": "page_size",
+            "description": "Maximum addresses per page, from 1 to 1000. Zero selects 100.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "SwapClient"
+        ]
+      }
+    },
     "/v1/staticaddr/deposits": {
       "get": {
         "summary": "loop:`listdeposits`\nListStaticAddressDeposits returns a list of filtered static address\ndeposits.",
@@ -2043,6 +2125,23 @@
         }
       }
     },
+    "looprpcListStaticAddressesResponse": {
+      "type": "object",
+      "properties": {
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/looprpcStaticAddressInfo"
+          }
+        },
+        "next_after_id": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Pass this value as after_id for the next page. Zero ends the listing."
+        }
+      }
+    },
     "looprpcListSwapsFilter": {
       "type": "object",
       "properties": {
@@ -2497,6 +2596,54 @@
       },
       "description": "StatelessRecovery contains the public swap data needed to reconstruct the\nlatest Loop Out HTLC without its database record."
     },
+    "looprpcStaticAddressInfo": {
+      "type": "object",
+      "properties": {
+        "static_address": {
+          "type": "string",
+          "description": "The on-chain Taproot address."
+        },
+        "address_label": {
+          "type": "string",
+          "description": "The current local label, or an empty string for an unlabeled address."
+        },
+        "type": {
+          "$ref": "#/definitions/looprpcStaticAddressType"
+        },
+        "key_family": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The client's wallet key locator."
+        },
+        "key_index": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "expiry": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Relative CSV timeout for deposits, in blocks."
+        },
+        "initiation_height": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Chain height recorded when the address was created."
+        },
+        "protocol_version": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Static address protocol version."
+        },
+        "deposits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/looprpcDeposit"
+          },
+          "description": "Visible deposits for this address when include_deposits was requested."
+        }
+      }
+    },
     "looprpcStaticAddressLoopInRequest": {
       "type": "object",
       "properties": {
@@ -2768,6 +2915,17 @@
           "description": "The total value of all deposits that have been used for channel openings."
         }
       }
+    },
+    "looprpcStaticAddressType": {
+      "type": "string",
+      "enum": [
+        "STATIC_ADDRESS_TYPE_UNKNOWN",
+        "STATIC_ADDRESS_TYPE_LEGACY",
+        "STATIC_ADDRESS_TYPE_RECEIVE",
+        "STATIC_ADDRESS_TYPE_CHANGE"
+      ],
+      "default": "STATIC_ADDRESS_TYPE_UNKNOWN",
+      "description": "The role of a static address in the client's wallet."
     },
     "looprpcStaticAddressWithdrawal": {
       "type": "object",

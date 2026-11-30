@@ -230,6 +230,14 @@ service SwapClient {
     */
     rpc StaticOpenChannel (StaticOpenChannelRequest)
         returns (StaticOpenChannelResponse);
+
+    /* loop: `static listaddresses`
+    ListStaticAddresses lists saved static addresses, including addresses that
+    have never received a deposit. Each page reads a fresh database snapshot
+    and orders addresses by ID.
+    */
+    rpc ListStaticAddresses (ListStaticAddressesRequest)
+        returns (ListStaticAddressesResponse);
 }
 
 message StaticOpenChannelRequest {
@@ -2767,4 +2775,65 @@ message CooperativeSweep {
     // Stateful mode obtains this value from the stored swap invoice. Stateless
     // mode requires it here.
     bytes payment_address = 1;
+}
+
+message ListStaticAddressesRequest {
+    // Match any of these exact, case-sensitive address labels. Omit labels to
+    // list every address. An empty string matches unlabeled addresses.
+    repeated string labels = 1;
+
+    // Include visible deposits and look up their funding transaction labels.
+    bool include_deposits = 2;
+
+    // Limit nested deposits to this state. Requires include_deposits. An
+    // address still appears when none of its deposits match.
+    DepositState state_filter = 3;
+
+    // Resume after the address ID returned in the previous page's
+    // next_after_id. The maximum address ID is 2147483647.
+    uint32 after_id = 4;
+
+    // Maximum addresses per page, from 1 to 1000. Zero selects 100.
+    uint32 page_size = 5;
+}
+
+// The role of a static address in the client's wallet.
+enum StaticAddressType {
+    STATIC_ADDRESS_TYPE_UNKNOWN = 0;
+    STATIC_ADDRESS_TYPE_LEGACY = 1;
+    STATIC_ADDRESS_TYPE_RECEIVE = 2;
+    STATIC_ADDRESS_TYPE_CHANGE = 3;
+}
+
+message StaticAddressInfo {
+    // The on-chain Taproot address.
+    string static_address = 1;
+
+    // The current local label, or an empty string for an unlabeled address.
+    string address_label = 2;
+
+    StaticAddressType type = 3;
+
+    // The client's wallet key locator.
+    uint32 key_family = 4;
+    uint32 key_index = 5;
+
+    // Relative CSV timeout for deposits, in blocks.
+    uint32 expiry = 6;
+
+    // Chain height recorded when the address was created.
+    int32 initiation_height = 7;
+
+    // Static address protocol version.
+    uint32 protocol_version = 8;
+
+    // Visible deposits for this address when include_deposits was requested.
+    repeated Deposit deposits = 9;
+}
+
+message ListStaticAddressesResponse {
+    repeated StaticAddressInfo addresses = 1;
+
+    // Pass this value as after_id for the next page. Zero ends the listing.
+    uint32 next_after_id = 2;
 }
