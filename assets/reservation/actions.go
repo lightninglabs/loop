@@ -114,13 +114,15 @@ func (f *FSM) RequestQuoteAction(ctx context.Context,
 		return f.rejectQuote(err)
 	}
 	if response.Quote.Group != nil {
-		err := f.cfg.Wallet.VerifyGroup(ctx, response.Quote)
-		if errors.Is(err, ErrInvalidReservation) {
-			return f.rejectQuote(err)
-		}
-		if err != nil {
-			return f.stayInState(err)
-		}
+		err = f.cfg.Wallet.VerifyGroup(ctx, response.Quote)
+	} else {
+		err = f.cfg.Wallet.CheckIssuance(ctx, r.AssetID)
+	}
+	if errors.Is(err, ErrInvalidReservation) {
+		return f.rejectQuote(err)
+	}
+	if err != nil {
+		return f.stayInState(err)
 	}
 	r.Quote = proto.Clone(response.Quote).(*swapserverrpc.AssetReservationQuote)
 	r.Terms, _ = TermsFromRPC(r.Quote.Terms)
@@ -509,6 +511,18 @@ func (f *FSM) PayPrepayAction(ctx context.Context,
 	// Validate the invoice again after a potentially long offline period.
 	if err := f.cfg.Payments.ValidateQuote(ctx, r.Quote); err != nil {
 		return f.stayInState(err)
+	}
+	// Recheck before a new send, including quotes saved by older clients.
+	// A payment that already exists was resolved above.
+	if r.Quote.Group == nil {
+		err := f.cfg.Wallet.CheckIssuance(ctx, r.AssetID)
+		if errors.Is(err, ErrInvalidReservation) {
+			f.LastActionError = err
+			return OnCancel
+		}
+		if err != nil {
+			return f.stayInState(err)
+		}
 	}
 	// Validation can take time; check expiry once more before sending.
 	if f.reservation.Quote == nil || f.hasExpiredQuote() {

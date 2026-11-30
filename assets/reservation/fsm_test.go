@@ -68,6 +68,7 @@ type clientHarness struct {
 	verifyCalls        int
 	quoteErr           error
 	quoteValidationErr error
+	issuanceWallet     *WalletVerifier
 	quotePending       bool
 	blockQuote         bool
 	quoteStarted       chan struct{}
@@ -326,6 +327,14 @@ func (h *clientHarness) Pay(context.Context, *btcec.PublicKey,
 
 func (h *clientHarness) VerifyGroup(context.Context, *swapserverrpc.AssetReservationQuote) error {
 	return ErrInvalidReservation
+}
+
+func (h *clientHarness) CheckIssuance(ctx context.Context, id [32]byte) error {
+	require.Equal(h.t, h.quote.Terms.AssetId, id[:])
+	if h.issuanceWallet == nil {
+		return nil
+	}
+	return h.issuanceWallet.CheckIssuance(ctx, id)
 }
 
 func (h *clientHarness) DeriveKey(context.Context) (
@@ -947,6 +956,43 @@ func TestQuoteFailuresStopBeforePayment(t *testing.T) {
 			require.Empty(t, active)
 		})
 	}
+}
+
+func TestExactPurchaseRequiresLocalIssuance(t *testing.T) {
+	h := newClientHarness(t)
+	node := &verifierTapd{missingIssuance: true}
+	h.issuanceWallet = &WalletVerifier{Tap: node}
+	h.event(OnRecover, nil)
+	h.state(QuoteFailed)
+	require.ErrorIs(t, h.machine.LastActionError, ErrInvalidReservation)
+	require.Nil(t, h.record().Quote)
+	require.Nil(t, h.record().ProbeRequest)
+	require.Zero(t, h.sends)
+
+	// A saved quote from an older client can already await approval.
+	// Recovery must still check the issuance before sending its prepay.
+	h = newClientHarness(t)
+	h.event(OnRecover, nil)
+	h.state(AwaitApproval)
+	h.issuanceWallet = &WalletVerifier{Tap: node}
+	h.restart()
+	h.approve()
+	require.ErrorIs(t, h.machine.LastActionError, ErrInvalidReservation)
+	h.state(Canceled)
+	require.Zero(t, h.sends)
+	require.Zero(t, node.insertCalls)
+
+	// Tapd returns the group issuance root for an exact ID it knows
+	// belongs to that group. The purchase still binds the original ID.
+	h = newClientHarness(t)
+	node.missingIssuance = false
+	node.groupKey = h.record().ClientKey.PubKey.SerializeCompressed()[1:]
+	h.issuanceWallet = &WalletVerifier{Tap: node}
+	h.event(OnRecover, nil)
+	h.state(AwaitApproval)
+	h.approve()
+	require.Equal(t, 1, h.sends)
+	require.Zero(t, node.insertCalls)
 }
 
 // TestQuoteBelowLifetimeFloorFails checks that a quote whose lifetime falls

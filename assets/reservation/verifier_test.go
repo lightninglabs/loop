@@ -20,6 +20,7 @@ import (
 	"github.com/lightninglabs/taproot-assets/commitment"
 	"github.com/lightninglabs/taproot-assets/proof"
 	"github.com/lightninglabs/taproot-assets/taprpc"
+	"github.com/lightninglabs/taproot-assets/taprpc/universerpc"
 	"github.com/lightninglabs/taproot-assets/tapscript"
 	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/clock"
@@ -145,12 +146,46 @@ func newVerifierProof(t *testing.T, server,
 // it answers any verification error, including a failed chain-backend lookup,
 // with Valid=false and a nil RPC error.
 type verifierTapd struct {
-	verifyCalls  int
-	invalidCalls int
+	verifyCalls     int
+	invalidCalls    int
+	insertCalls     int
+	missingIssuance bool
+	allowInsert     bool
+	groupKey        []byte
 
 	// chain, when set, is the chain backend tapd checks the anchor header
 	// against (tapd ChainBridge.VerifyBlock calls GetBlockHash by height).
 	chain *verifierChain
+}
+
+func (v *verifierTapd) QueryAssetRoots(_ context.Context,
+	req *universerpc.AssetRootQuery, _ ...grpc.CallOption) (
+	*universerpc.QueryRootResponse, error) {
+
+	root := &universerpc.UniverseRoot{}
+	if !v.missingIssuance {
+		root.Id = req.Id
+		if v.groupKey != nil {
+			root.Id = &universerpc.ID{
+				Id:        &universerpc.ID_GroupKey{GroupKey: v.groupKey},
+				ProofType: req.Id.ProofType,
+			}
+		}
+		root.MssmtRoot = &universerpc.MerkleSumNode{}
+	}
+	return &universerpc.QueryRootResponse{IssuanceRoot: root}, nil
+}
+
+func (v *verifierTapd) InsertProof(context.Context,
+	*universerpc.AssetProof, ...grpc.CallOption) (
+	*universerpc.AssetProofResponse, error) {
+
+	v.insertCalls++
+	if !v.allowInsert {
+		return nil, errors.New("issuance inserts disabled")
+	}
+	v.missingIssuance = false
+	return &universerpc.AssetProofResponse{}, nil
 }
 
 func (v *verifierTapd) GetInfo(context.Context, *taprpc.GetInfoRequest,
@@ -216,7 +251,6 @@ type verifierChain struct {
 
 	// syncGaps makes the next GetInfo calls report an unsynced node.
 	syncGaps int
-	watches  int
 }
 
 func (c *verifierChain) GetBlockHash(_ context.Context, height int64) (
@@ -273,18 +307,14 @@ func (c *verifierChain) RegisterSpendNtfn(ctx context.Context, _ *wire.OutPoint,
 func (c *verifierChain) RegisterBlockEpochNtfn(ctx context.Context) (chan int32,
 	chan error, error) {
 
+	// Deliver the current tip and a new block so the Ready watch returns
+	// independently of how long SQLite and proof verification take.
+	blocks := make(chan int32, 2)
 	c.mu.Lock()
-	c.watches++
-	tip := int32(c.tip)
+	blocks <- int32(c.tip)
+	c.tip++
+	blocks <- int32(c.tip)
 	c.mu.Unlock()
-	blocks := make(chan int32)
-	go func() {
-		// LND first reports the current tip, then stays quiet.
-		select {
-		case blocks <- tip:
-		case <-ctx.Done():
-		}
-	}()
 	return blocks, verifierStreamError(ctx), nil
 }
 
@@ -368,16 +398,26 @@ func newRealVerifier(t *testing.T) *realVerifier {
 // real verification path takes the paid purchase to Ready.
 func TestRealVerifierReachesReady(t *testing.T) {
 	v := newRealVerifier(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	require.NoError(t, v.h.machine.SendEvent(ctx, OnRecover, nil))
+	require.NoError(t, v.h.machine.SendEvent(t.Context(), OnRecover, nil))
 	require.NoError(t, v.h.machine.LastActionError)
 	r := v.h.record()
 	require.Equal(t, Ready, r.State)
 	require.EqualValues(t, 100, r.ConfirmationHeight)
 	require.NotEmpty(t, r.ReservationProof)
 	require.Equal(t, 1, v.tapd.verifyCalls)
+	require.Zero(t, v.tapd.insertCalls)
 	require.Zero(t, v.h.notifications)
+}
+
+// An already paid reservation from an older client can still bootstrap
+// a missing genesis on nodes that permit issuance inserts.
+func TestPaidDeliveryWithMissingIssuance(t *testing.T) {
+	v := newRealVerifier(t)
+	v.tapd.missingIssuance, v.tapd.allowInsert = true, true
+	require.NoError(t, v.h.machine.SendEvent(t.Context(), OnRecover, nil))
+	v.h.state(Ready)
+	require.Equal(t, 1, v.tapd.insertCalls)
+	require.Equal(t, 1, v.tapd.verifyCalls)
 }
 
 // TestVerifyWaitsForLaggingChainView checks that a local node which has not
@@ -398,9 +438,7 @@ func TestVerifyWaitsForLaggingChainView(t *testing.T) {
 
 	// The node catches up and the same purchase verifies.
 	v.chain.tip = 102
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	require.NoError(t, h.machine.SendEvent(ctx, OnRecover, nil))
+	require.NoError(t, h.machine.SendEvent(t.Context(), OnRecover, nil))
 	h.state(Ready)
 	require.Equal(t, 1, v.tapd.verifyCalls)
 	require.Zero(t, h.notifications)
