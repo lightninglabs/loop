@@ -153,6 +153,12 @@ var (
 	ErrMinLessThanServer = errors.New("minimum swap amount is less than " +
 		"server minimum")
 
+	// ErrNoSwapSizeOverlap is returned if the swap size limits set leave
+	// no swap size that the server allows: the minimum is above the
+	// server's maximum, or the maximum below the server's minimum.
+	ErrNoSwapSizeOverlap = errors.New("swap size limits do not overlap " +
+		"the server's")
+
 	// ErrNoRules is returned when no rules are set for swap suggestions.
 	ErrNoRules = errors.New("no rules set for autoloop")
 
@@ -536,8 +542,7 @@ func (m *Manager) autoloop(ctx context.Context) error {
 		}
 
 		go m.dispatchStickyLoopOut(
-			ctx, swap, defaultAmountBackoffRetry,
-			defaultAmountBackoff,
+			ctx, swap, defaultAmountBackoffRetry, 0,
 		)
 	}
 
@@ -662,12 +667,22 @@ type easyAutoloopPlan struct {
 	// planned, and when there is simply nothing to do, such as when the
 	// local balance is at or below the target.
 	err error
+
+	// minAmount is the smallest swap that the client and the server allow.
+	// A retry of the swap with a smaller amount after a failed payment is
+	// not made.
+	minAmount btcutil.Amount
 }
 
 // dispatchBestEasyAutoloopSwap tries to dispatch a swap to bring the total
 // local balance back to the target.
 func (m *Manager) dispatchBestEasyAutoloopSwap(ctx context.Context) error {
-	plan, err := m.planEasyAutoloopSwap(ctx, m.params, nil)
+	// Plan the target and the swap size limits from one copy of the
+	// parameters, taken under the lock, so that a change to them during
+	// the pass cannot mix the old target with the new limits.
+	params := m.GetParameters()
+
+	plan, err := m.planEasyAutoloopSwap(ctx, params, nil)
 	if err != nil {
 		return err
 	}
@@ -678,8 +693,7 @@ func (m *Manager) dispatchBestEasyAutoloopSwap(ctx context.Context) error {
 
 	// Dispatch a sticky loop out.
 	go m.dispatchStickyLoopOut(
-		ctx, *plan.swap, defaultAmountBackoffRetry,
-		defaultAmountBackoff,
+		ctx, *plan.swap, defaultAmountBackoffRetry, plan.minAmount,
 	)
 
 	return nil
@@ -822,11 +836,22 @@ func (m *Manager) planEasyAutoloopSwap(ctx context.Context,
 		return noSwap(ReasonLiquidityOk, nil)
 	}
 
-	restrictions, err := m.cfg.Restrictions(
-		ctx, swap.TypeOut, getInitiator(params),
-	)
+	// Get the restrictions placed on swaps by the server, narrowed by the
+	// swap size limits that the client has set. A client minimum above the
+	// server's makes easy autoloop wait for a larger excess, so that it
+	// swaps less often.
+	restrictions, err := m.getSwapRestrictions(ctx, swap.TypeOut, params)
 	if err != nil {
 		return nil, err
+	}
+
+	// A client minimum above the server's maximum, or a client maximum
+	// below the server's minimum, leaves no swap size that fits both. The
+	// server can change its limits after the client's were set, so this is
+	// checked here rather than when they are set. Waiting would not help,
+	// so we fail the pass.
+	if restrictions.Minimum > restrictions.Maximum {
+		return nil, ErrNoSwapSizeOverlap
 	}
 
 	// Calculate the amount that we want to loop out. If it exceeds the max
@@ -916,7 +941,8 @@ func (m *Manager) planEasyAutoloopSwap(ctx context.Context,
 	}
 
 	return &easyAutoloopPlan{
-		swap: &outSwap.OutRequest,
+		swap:      &outSwap.OutRequest,
+		minAmount: restrictions.Minimum,
 	}, nil
 }
 
@@ -1116,9 +1142,7 @@ func (m *Manager) dispatchBestAssetEasyAutoloopSwap(ctx context.Context,
 	}
 
 	// Dispatch a sticky loop out.
-	go m.dispatchStickyLoopOut(
-		ctx, swp, defaultAmountBackoffRetry, defaultAmountBackoff,
-	)
+	go m.dispatchStickyLoopOut(ctx, swp, defaultAmountBackoffRetry, 0)
 
 	return nil
 }
@@ -1252,12 +1276,14 @@ func (m *Manager) suggestSwaps(ctx context.Context, includeEasy bool) (
 	}
 
 	// Get restrictions placed on swaps by the server.
-	outRestrictions, err := m.getSwapRestrictions(ctx, swap.TypeOut)
+	outRestrictions, err := m.getSwapRestrictions(
+		ctx, swap.TypeOut, m.params,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	inRestrictions, err := m.getSwapRestrictions(ctx, swap.TypeIn)
+	inRestrictions, err := m.getSwapRestrictions(ctx, swap.TypeIn, m.params)
 	if err != nil {
 		return nil, err
 	}
@@ -1650,12 +1676,14 @@ func (m *Manager) suggestSwap(ctx context.Context, traffic *swapTraffic,
 // getSwapRestrictions queries the server for its latest swap size restrictions,
 // validates client restrictions (if present) against these values and merges
 // the client's custom requirements with the server's limits to produce a single
-// set of limitations for our swap.
-func (m *Manager) getSwapRestrictions(ctx context.Context, swapType swap.Type) (
-	*Restrictions, error) {
+// set of limitations for our swap. The client's limits and the initiator are
+// taken from the parameters provided, so that a caller plans with one set of
+// parameters throughout.
+func (m *Manager) getSwapRestrictions(ctx context.Context, swapType swap.Type,
+	params Parameters) (*Restrictions, error) {
 
 	restrictions, err := m.cfg.Restrictions(
-		ctx, swapType, getInitiator(m.params),
+		ctx, swapType, getInitiator(params),
 	)
 	if err != nil {
 		return nil, err
@@ -1664,21 +1692,21 @@ func (m *Manager) getSwapRestrictions(ctx context.Context, swapType swap.Type) (
 	// It is possible that the server has updated its restrictions since
 	// we validated our client restrictions, so we validate again to ensure
 	// that our restrictions are within the server's bounds.
-	err = validateRestrictions(restrictions, &m.params.ClientRestrictions)
+	err = validateRestrictions(restrictions, &params.ClientRestrictions)
 	if err != nil {
 		return nil, err
 	}
 
 	// If our minimum is more than the server's minimum, we set it.
-	if m.params.ClientRestrictions.Minimum > restrictions.Minimum {
-		restrictions.Minimum = m.params.ClientRestrictions.Minimum
+	if params.ClientRestrictions.Minimum > restrictions.Minimum {
+		restrictions.Minimum = params.ClientRestrictions.Minimum
 	}
 
 	// If our maximum set and is less than the server's maximum, we set it.
-	if m.params.ClientRestrictions.Maximum != 0 &&
-		m.params.ClientRestrictions.Maximum < restrictions.Maximum {
+	if params.ClientRestrictions.Maximum != 0 &&
+		params.ClientRestrictions.Maximum < restrictions.Maximum {
 
-		restrictions.Maximum = m.params.ClientRestrictions.Maximum
+		restrictions.Maximum = params.ClientRestrictions.Maximum
 	}
 
 	return restrictions, nil
@@ -2008,9 +2036,11 @@ func (m *Manager) budgetRefreshDue(params Parameters) bool {
 }
 
 // dispatchStickyLoopOut attempts to dispatch a loop out swap that will
-// automatically retry its execution with an amount based backoff.
+// automatically retry its execution with an amount based backoff. A retry
+// whose amount would be below minAmount is not made. A minAmount of zero
+// lets the backoff go as low as the server accepts.
 func (m *Manager) dispatchStickyLoopOut(ctx context.Context,
-	out loop.OutRequest, retryCount uint16, amountBackoff float64) {
+	out loop.OutRequest, retryCount uint16, minAmount btcutil.Amount) {
 
 	// Check our sticky loop counter to decide whether we should continue
 	// executing this loop.
@@ -2079,8 +2109,20 @@ func (m *Manager) dispatchStickyLoopOut(ctx context.Context,
 				// decrease the amount of the swap and try
 				// again.
 				out.Amount -= btcutil.Amount(
-					float64(out.Amount) * amountBackoff,
+					float64(out.Amount) *
+						defaultAmountBackoff,
 				)
+
+				// A smaller swap than the client allows is not
+				// made, so we stop retrying.
+				if out.Amount < minAmount {
+					log.Infof("swap %v: amount backoff to %v "+
+						"is below minimum %v, not "+
+						"retrying", swap.SwapHash,
+						out.Amount, minAmount)
+
+					return
+				}
 
 				log.Infof("swap %v: amount backoff old amount="+
 					"%v, new amount=%v", swap.SwapHash,
