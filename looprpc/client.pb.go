@@ -852,6 +852,59 @@ func (StaticAddressLoopInSwapState) EnumDescriptor() ([]byte, []int) {
 	return file_client_proto_rawDescGZIP(), []int{9}
 }
 
+// The role of a static address in the client's wallet.
+type StaticAddressType int32
+
+const (
+	StaticAddressType_STATIC_ADDRESS_TYPE_UNKNOWN StaticAddressType = 0
+	StaticAddressType_STATIC_ADDRESS_TYPE_LEGACY  StaticAddressType = 1
+	StaticAddressType_STATIC_ADDRESS_TYPE_RECEIVE StaticAddressType = 2
+	StaticAddressType_STATIC_ADDRESS_TYPE_CHANGE  StaticAddressType = 3
+)
+
+// Enum value maps for StaticAddressType.
+var (
+	StaticAddressType_name = map[int32]string{
+		0: "STATIC_ADDRESS_TYPE_UNKNOWN",
+		1: "STATIC_ADDRESS_TYPE_LEGACY",
+		2: "STATIC_ADDRESS_TYPE_RECEIVE",
+		3: "STATIC_ADDRESS_TYPE_CHANGE",
+	}
+	StaticAddressType_value = map[string]int32{
+		"STATIC_ADDRESS_TYPE_UNKNOWN": 0,
+		"STATIC_ADDRESS_TYPE_LEGACY":  1,
+		"STATIC_ADDRESS_TYPE_RECEIVE": 2,
+		"STATIC_ADDRESS_TYPE_CHANGE":  3,
+	}
+)
+
+func (x StaticAddressType) Enum() *StaticAddressType {
+	p := new(StaticAddressType)
+	*p = x
+	return p
+}
+
+func (x StaticAddressType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (StaticAddressType) Descriptor() protoreflect.EnumDescriptor {
+	return file_client_proto_enumTypes[10].Descriptor()
+}
+
+func (StaticAddressType) Type() protoreflect.EnumType {
+	return &file_client_proto_enumTypes[10]
+}
+
+func (x StaticAddressType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use StaticAddressType.Descriptor instead.
+func (StaticAddressType) EnumDescriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{10}
+}
+
 type ListSwapsFilter_SwapTypeFilter int32
 
 const (
@@ -888,11 +941,11 @@ func (x ListSwapsFilter_SwapTypeFilter) String() string {
 }
 
 func (ListSwapsFilter_SwapTypeFilter) Descriptor() protoreflect.EnumDescriptor {
-	return file_client_proto_enumTypes[10].Descriptor()
+	return file_client_proto_enumTypes[11].Descriptor()
 }
 
 func (ListSwapsFilter_SwapTypeFilter) Type() protoreflect.EnumType {
-	return &file_client_proto_enumTypes[10]
+	return &file_client_proto_enumTypes[11]
 }
 
 func (x ListSwapsFilter_SwapTypeFilter) Number() protoreflect.EnumNumber {
@@ -7577,6 +7630,258 @@ func (x *CooperativeSweep) GetPaymentAddress() []byte {
 	return nil
 }
 
+type ListStaticAddressesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Match any of these exact, case-sensitive address labels. Omit labels to
+	// list every address. An empty string matches unlabeled addresses.
+	Labels []string `protobuf:"bytes,1,rep,name=labels,proto3" json:"labels,omitempty"`
+	// Include visible deposits and look up their funding transaction labels.
+	IncludeDeposits bool `protobuf:"varint,2,opt,name=include_deposits,json=includeDeposits,proto3" json:"include_deposits,omitempty"`
+	// Limit nested deposits to this state. Requires include_deposits. An
+	// address still appears when none of its deposits match.
+	StateFilter DepositState `protobuf:"varint,3,opt,name=state_filter,json=stateFilter,proto3,enum=looprpc.DepositState" json:"state_filter,omitempty"`
+	// Resume after the address ID returned in the previous page's
+	// next_after_id. The maximum address ID is 2147483647.
+	AfterId uint32 `protobuf:"varint,4,opt,name=after_id,json=afterId,proto3" json:"after_id,omitempty"`
+	// Maximum addresses per page, from 1 to 1000. Zero selects 100.
+	PageSize      uint32 `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListStaticAddressesRequest) Reset() {
+	*x = ListStaticAddressesRequest{}
+	mi := &file_client_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListStaticAddressesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListStaticAddressesRequest) ProtoMessage() {}
+
+func (x *ListStaticAddressesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListStaticAddressesRequest.ProtoReflect.Descriptor instead.
+func (*ListStaticAddressesRequest) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *ListStaticAddressesRequest) GetLabels() []string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *ListStaticAddressesRequest) GetIncludeDeposits() bool {
+	if x != nil {
+		return x.IncludeDeposits
+	}
+	return false
+}
+
+func (x *ListStaticAddressesRequest) GetStateFilter() DepositState {
+	if x != nil {
+		return x.StateFilter
+	}
+	return DepositState_UNKNOWN_STATE
+}
+
+func (x *ListStaticAddressesRequest) GetAfterId() uint32 {
+	if x != nil {
+		return x.AfterId
+	}
+	return 0
+}
+
+func (x *ListStaticAddressesRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+type StaticAddressInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The on-chain Taproot address.
+	StaticAddress string `protobuf:"bytes,1,opt,name=static_address,json=staticAddress,proto3" json:"static_address,omitempty"`
+	// The current local label, or an empty string for an unlabeled address.
+	AddressLabel string            `protobuf:"bytes,2,opt,name=address_label,json=addressLabel,proto3" json:"address_label,omitempty"`
+	Type         StaticAddressType `protobuf:"varint,3,opt,name=type,proto3,enum=looprpc.StaticAddressType" json:"type,omitempty"`
+	// The client's wallet key locator.
+	KeyFamily uint32 `protobuf:"varint,4,opt,name=key_family,json=keyFamily,proto3" json:"key_family,omitempty"`
+	KeyIndex  uint32 `protobuf:"varint,5,opt,name=key_index,json=keyIndex,proto3" json:"key_index,omitempty"`
+	// Relative CSV timeout for deposits, in blocks.
+	Expiry uint32 `protobuf:"varint,6,opt,name=expiry,proto3" json:"expiry,omitempty"`
+	// Chain height recorded when the address was created.
+	InitiationHeight int32 `protobuf:"varint,7,opt,name=initiation_height,json=initiationHeight,proto3" json:"initiation_height,omitempty"`
+	// Static address protocol version.
+	ProtocolVersion uint32 `protobuf:"varint,8,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	// Visible deposits for this address when include_deposits was requested.
+	Deposits      []*Deposit `protobuf:"bytes,9,rep,name=deposits,proto3" json:"deposits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StaticAddressInfo) Reset() {
+	*x = StaticAddressInfo{}
+	mi := &file_client_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StaticAddressInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StaticAddressInfo) ProtoMessage() {}
+
+func (x *StaticAddressInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StaticAddressInfo.ProtoReflect.Descriptor instead.
+func (*StaticAddressInfo) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *StaticAddressInfo) GetStaticAddress() string {
+	if x != nil {
+		return x.StaticAddress
+	}
+	return ""
+}
+
+func (x *StaticAddressInfo) GetAddressLabel() string {
+	if x != nil {
+		return x.AddressLabel
+	}
+	return ""
+}
+
+func (x *StaticAddressInfo) GetType() StaticAddressType {
+	if x != nil {
+		return x.Type
+	}
+	return StaticAddressType_STATIC_ADDRESS_TYPE_UNKNOWN
+}
+
+func (x *StaticAddressInfo) GetKeyFamily() uint32 {
+	if x != nil {
+		return x.KeyFamily
+	}
+	return 0
+}
+
+func (x *StaticAddressInfo) GetKeyIndex() uint32 {
+	if x != nil {
+		return x.KeyIndex
+	}
+	return 0
+}
+
+func (x *StaticAddressInfo) GetExpiry() uint32 {
+	if x != nil {
+		return x.Expiry
+	}
+	return 0
+}
+
+func (x *StaticAddressInfo) GetInitiationHeight() int32 {
+	if x != nil {
+		return x.InitiationHeight
+	}
+	return 0
+}
+
+func (x *StaticAddressInfo) GetProtocolVersion() uint32 {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return 0
+}
+
+func (x *StaticAddressInfo) GetDeposits() []*Deposit {
+	if x != nil {
+		return x.Deposits
+	}
+	return nil
+}
+
+type ListStaticAddressesResponse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Addresses []*StaticAddressInfo   `protobuf:"bytes,1,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	// Pass this value as after_id for the next page. Zero ends the listing.
+	NextAfterId   uint32 `protobuf:"varint,2,opt,name=next_after_id,json=nextAfterId,proto3" json:"next_after_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListStaticAddressesResponse) Reset() {
+	*x = ListStaticAddressesResponse{}
+	mi := &file_client_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListStaticAddressesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListStaticAddressesResponse) ProtoMessage() {}
+
+func (x *ListStaticAddressesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListStaticAddressesResponse.ProtoReflect.Descriptor instead.
+func (*ListStaticAddressesResponse) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *ListStaticAddressesResponse) GetAddresses() []*StaticAddressInfo {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
+func (x *ListStaticAddressesResponse) GetNextAfterId() uint32 {
+	if x != nil {
+		return x.NextAfterId
+	}
+	return 0
+}
+
 var File_client_proto protoreflect.FileDescriptor
 
 const file_client_proto_rawDesc = "" +
@@ -8048,7 +8353,27 @@ const file_client_proto_rawDesc = "" +
 	"\x16swap_initiation_height\x18\x04 \x01(\x05R\x14swapInitiationHeight\x12$\n" +
 	"\x0ekey_scan_limit\x18\x05 \x01(\rR\fkeyScanLimit\";\n" +
 	"\x10CooperativeSweep\x12'\n" +
-	"\x0fpayment_address\x18\x01 \x01(\fR\x0epaymentAddress*;\n" +
+	"\x0fpayment_address\x18\x01 \x01(\fR\x0epaymentAddress\"\xd1\x01\n" +
+	"\x1aListStaticAddressesRequest\x12\x16\n" +
+	"\x06labels\x18\x01 \x03(\tR\x06labels\x12)\n" +
+	"\x10include_deposits\x18\x02 \x01(\bR\x0fincludeDeposits\x128\n" +
+	"\fstate_filter\x18\x03 \x01(\x0e2\x15.looprpc.DepositStateR\vstateFilter\x12\x19\n" +
+	"\bafter_id\x18\x04 \x01(\rR\aafterId\x12\x1b\n" +
+	"\tpage_size\x18\x05 \x01(\rR\bpageSize\"\xe9\x02\n" +
+	"\x11StaticAddressInfo\x12%\n" +
+	"\x0estatic_address\x18\x01 \x01(\tR\rstaticAddress\x12#\n" +
+	"\raddress_label\x18\x02 \x01(\tR\faddressLabel\x12.\n" +
+	"\x04type\x18\x03 \x01(\x0e2\x1a.looprpc.StaticAddressTypeR\x04type\x12\x1d\n" +
+	"\n" +
+	"key_family\x18\x04 \x01(\rR\tkeyFamily\x12\x1b\n" +
+	"\tkey_index\x18\x05 \x01(\rR\bkeyIndex\x12\x16\n" +
+	"\x06expiry\x18\x06 \x01(\rR\x06expiry\x12+\n" +
+	"\x11initiation_height\x18\a \x01(\x05R\x10initiationHeight\x12)\n" +
+	"\x10protocol_version\x18\b \x01(\rR\x0fprotocolVersion\x12,\n" +
+	"\bdeposits\x18\t \x03(\v2\x10.looprpc.DepositR\bdeposits\"{\n" +
+	"\x1bListStaticAddressesResponse\x128\n" +
+	"\taddresses\x18\x01 \x03(\v2\x1a.looprpc.StaticAddressInfoR\taddresses\x12\"\n" +
+	"\rnext_after_id\x18\x02 \x01(\rR\vnextAfterId*;\n" +
 	"\vAddressType\x12\x18\n" +
 	"\x14ADDRESS_TYPE_UNKNOWN\x10\x00\x12\x12\n" +
 	"\x0eTAPROOT_PUBKEY\x10\x01*9\n" +
@@ -8138,7 +8463,12 @@ const file_client_proto_rawDesc = "" +
 	"\x1eSUCCEEDED_TRANSITIONING_FAILED\x10\t\x12\x13\n" +
 	"\x0fUNLOCK_DEPOSITS\x10\n" +
 	"\x12\x1e\n" +
-	"\x1aFAILED_STATIC_ADDRESS_SWAP\x10\v2\xbb\x15\n" +
+	"\x1aFAILED_STATIC_ADDRESS_SWAP\x10\v*\x95\x01\n" +
+	"\x11StaticAddressType\x12\x1f\n" +
+	"\x1bSTATIC_ADDRESS_TYPE_UNKNOWN\x10\x00\x12\x1e\n" +
+	"\x1aSTATIC_ADDRESS_TYPE_LEGACY\x10\x01\x12\x1f\n" +
+	"\x1bSTATIC_ADDRESS_TYPE_RECEIVE\x10\x02\x12\x1e\n" +
+	"\x1aSTATIC_ADDRESS_TYPE_CHANGE\x10\x032\x9d\x16\n" +
 	"\n" +
 	"SwapClient\x129\n" +
 	"\aLoopOut\x12\x17.looprpc.LoopOutRequest\x1a\x15.looprpc.SwapResponse\x127\n" +
@@ -8176,7 +8506,8 @@ const file_client_proto_rawDesc = "" +
 	"\x16ListStaticAddressSwaps\x12&.looprpc.ListStaticAddressSwapsRequest\x1a'.looprpc.ListStaticAddressSwapsResponse\x12f\n" +
 	"\x17GetStaticAddressSummary\x12$.looprpc.StaticAddressSummaryRequest\x1a%.looprpc.StaticAddressSummaryResponse\x12`\n" +
 	"\x13StaticAddressLoopIn\x12#.looprpc.StaticAddressLoopInRequest\x1a$.looprpc.StaticAddressLoopInResponse\x12Z\n" +
-	"\x11StaticOpenChannel\x12!.looprpc.StaticOpenChannelRequest\x1a\".looprpc.StaticOpenChannelResponseB'Z%github.com/lightninglabs/loop/looprpcb\x06proto3"
+	"\x11StaticOpenChannel\x12!.looprpc.StaticOpenChannelRequest\x1a\".looprpc.StaticOpenChannelResponse\x12`\n" +
+	"\x13ListStaticAddresses\x12#.looprpc.ListStaticAddressesRequest\x1a$.looprpc.ListStaticAddressesResponseB'Z%github.com/lightninglabs/loop/looprpcb\x06proto3"
 
 var (
 	file_client_proto_rawDescOnce sync.Once
@@ -8190,8 +8521,8 @@ func file_client_proto_rawDescGZIP() []byte {
 	return file_client_proto_rawDescData
 }
 
-var file_client_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_client_proto_msgTypes = make([]protoimpl.MessageInfo, 84)
+var file_client_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
+var file_client_proto_msgTypes = make([]protoimpl.MessageInfo, 87)
 var file_client_proto_goTypes = []any{
 	(AddressType)(0),                            // 0: looprpc.AddressType
 	(SwapType)(0),                               // 1: looprpc.SwapType
@@ -8203,226 +8534,236 @@ var file_client_proto_goTypes = []any{
 	(DepositState)(0),                           // 7: looprpc.DepositState
 	(OnchainCostStatus)(0),                      // 8: looprpc.OnchainCostStatus
 	(StaticAddressLoopInSwapState)(0),           // 9: looprpc.StaticAddressLoopInSwapState
-	(ListSwapsFilter_SwapTypeFilter)(0),         // 10: looprpc.ListSwapsFilter.SwapTypeFilter
-	(*StaticOpenChannelRequest)(nil),            // 11: looprpc.StaticOpenChannelRequest
-	(*StaticOpenChannelResponse)(nil),           // 12: looprpc.StaticOpenChannelResponse
-	(*StopDaemonRequest)(nil),                   // 13: looprpc.StopDaemonRequest
-	(*StopDaemonResponse)(nil),                  // 14: looprpc.StopDaemonResponse
-	(*LoopOutRequest)(nil),                      // 15: looprpc.LoopOutRequest
-	(*LoopInRequest)(nil),                       // 16: looprpc.LoopInRequest
-	(*SwapResponse)(nil),                        // 17: looprpc.SwapResponse
-	(*MonitorRequest)(nil),                      // 18: looprpc.MonitorRequest
-	(*SwapStatus)(nil),                          // 19: looprpc.SwapStatus
-	(*ListSwapsRequest)(nil),                    // 20: looprpc.ListSwapsRequest
-	(*ListSwapsFilter)(nil),                     // 21: looprpc.ListSwapsFilter
-	(*ListSwapsResponse)(nil),                   // 22: looprpc.ListSwapsResponse
-	(*SweepHtlcRequest)(nil),                    // 23: looprpc.SweepHtlcRequest
-	(*SweepHtlcResponse)(nil),                   // 24: looprpc.SweepHtlcResponse
-	(*PublishNotRequested)(nil),                 // 25: looprpc.PublishNotRequested
-	(*PublishSucceeded)(nil),                    // 26: looprpc.PublishSucceeded
-	(*PublishFailed)(nil),                       // 27: looprpc.PublishFailed
-	(*SwapInfoRequest)(nil),                     // 28: looprpc.SwapInfoRequest
-	(*TermsRequest)(nil),                        // 29: looprpc.TermsRequest
-	(*InTermsResponse)(nil),                     // 30: looprpc.InTermsResponse
-	(*OutTermsResponse)(nil),                    // 31: looprpc.OutTermsResponse
-	(*QuoteRequest)(nil),                        // 32: looprpc.QuoteRequest
-	(*InQuoteResponse)(nil),                     // 33: looprpc.InQuoteResponse
-	(*OutQuoteResponse)(nil),                    // 34: looprpc.OutQuoteResponse
-	(*ProbeRequest)(nil),                        // 35: looprpc.ProbeRequest
-	(*ProbeResponse)(nil),                       // 36: looprpc.ProbeResponse
-	(*TokensRequest)(nil),                       // 37: looprpc.TokensRequest
-	(*TokensResponse)(nil),                      // 38: looprpc.TokensResponse
-	(*FetchL402TokenRequest)(nil),               // 39: looprpc.FetchL402TokenRequest
-	(*FetchL402TokenResponse)(nil),              // 40: looprpc.FetchL402TokenResponse
-	(*L402Token)(nil),                           // 41: looprpc.L402Token
-	(*LoopStats)(nil),                           // 42: looprpc.LoopStats
-	(*GetInfoRequest)(nil),                      // 43: looprpc.GetInfoRequest
-	(*GetInfoResponse)(nil),                     // 44: looprpc.GetInfoResponse
-	(*GetLiquidityParamsRequest)(nil),           // 45: looprpc.GetLiquidityParamsRequest
-	(*LiquidityParameters)(nil),                 // 46: looprpc.LiquidityParameters
-	(*EasyAssetAutoloopParams)(nil),             // 47: looprpc.EasyAssetAutoloopParams
-	(*LiquidityRule)(nil),                       // 48: looprpc.LiquidityRule
-	(*SetLiquidityParamsRequest)(nil),           // 49: looprpc.SetLiquidityParamsRequest
-	(*SetLiquidityParamsResponse)(nil),          // 50: looprpc.SetLiquidityParamsResponse
-	(*SuggestSwapsRequest)(nil),                 // 51: looprpc.SuggestSwapsRequest
-	(*Disqualified)(nil),                        // 52: looprpc.Disqualified
-	(*SuggestSwapsResponse)(nil),                // 53: looprpc.SuggestSwapsResponse
-	(*AbandonSwapRequest)(nil),                  // 54: looprpc.AbandonSwapRequest
-	(*AbandonSwapResponse)(nil),                 // 55: looprpc.AbandonSwapResponse
-	(*ListReservationsRequest)(nil),             // 56: looprpc.ListReservationsRequest
-	(*ListReservationsResponse)(nil),            // 57: looprpc.ListReservationsResponse
-	(*ClientReservation)(nil),                   // 58: looprpc.ClientReservation
-	(*InstantOutRequest)(nil),                   // 59: looprpc.InstantOutRequest
-	(*InstantOutResponse)(nil),                  // 60: looprpc.InstantOutResponse
-	(*InstantOutQuoteRequest)(nil),              // 61: looprpc.InstantOutQuoteRequest
-	(*InstantOutQuoteResponse)(nil),             // 62: looprpc.InstantOutQuoteResponse
-	(*ListInstantOutsRequest)(nil),              // 63: looprpc.ListInstantOutsRequest
-	(*ListInstantOutsResponse)(nil),             // 64: looprpc.ListInstantOutsResponse
-	(*InstantOut)(nil),                          // 65: looprpc.InstantOut
-	(*NewStaticAddressRequest)(nil),             // 66: looprpc.NewStaticAddressRequest
-	(*NewStaticAddressResponse)(nil),            // 67: looprpc.NewStaticAddressResponse
-	(*UpdateStaticAddressLabelRequest)(nil),     // 68: looprpc.UpdateStaticAddressLabelRequest
-	(*UpdateStaticAddressLabelResponse)(nil),    // 69: looprpc.UpdateStaticAddressLabelResponse
-	(*ListUnspentDepositsRequest)(nil),          // 70: looprpc.ListUnspentDepositsRequest
-	(*ListUnspentDepositsResponse)(nil),         // 71: looprpc.ListUnspentDepositsResponse
-	(*Utxo)(nil),                                // 72: looprpc.Utxo
-	(*WithdrawDepositsRequest)(nil),             // 73: looprpc.WithdrawDepositsRequest
-	(*WithdrawDepositsResponse)(nil),            // 74: looprpc.WithdrawDepositsResponse
-	(*ListStaticAddressDepositsRequest)(nil),    // 75: looprpc.ListStaticAddressDepositsRequest
-	(*ListStaticAddressDepositsResponse)(nil),   // 76: looprpc.ListStaticAddressDepositsResponse
-	(*ListStaticAddressWithdrawalRequest)(nil),  // 77: looprpc.ListStaticAddressWithdrawalRequest
-	(*ListStaticAddressWithdrawalResponse)(nil), // 78: looprpc.ListStaticAddressWithdrawalResponse
-	(*ListStaticAddressSwapsRequest)(nil),       // 79: looprpc.ListStaticAddressSwapsRequest
-	(*ListStaticAddressSwapsResponse)(nil),      // 80: looprpc.ListStaticAddressSwapsResponse
-	(*StaticAddressSummaryRequest)(nil),         // 81: looprpc.StaticAddressSummaryRequest
-	(*StaticAddressSummaryResponse)(nil),        // 82: looprpc.StaticAddressSummaryResponse
-	(*Deposit)(nil),                             // 83: looprpc.Deposit
-	(*StaticAddressWithdrawal)(nil),             // 84: looprpc.StaticAddressWithdrawal
-	(*StaticAddressLoopInSwap)(nil),             // 85: looprpc.StaticAddressLoopInSwap
-	(*StaticAddressLoopInRequest)(nil),          // 86: looprpc.StaticAddressLoopInRequest
-	(*StaticAddressLoopInResponse)(nil),         // 87: looprpc.StaticAddressLoopInResponse
-	(*AssetLoopOutRequest)(nil),                 // 88: looprpc.AssetLoopOutRequest
-	(*AssetRfqInfo)(nil),                        // 89: looprpc.AssetRfqInfo
-	(*FixedPoint)(nil),                          // 90: looprpc.FixedPoint
-	(*AssetLoopOutInfo)(nil),                    // 91: looprpc.AssetLoopOutInfo
-	(*StatelessRecovery)(nil),                   // 92: looprpc.StatelessRecovery
-	(*CooperativeSweep)(nil),                    // 93: looprpc.CooperativeSweep
-	nil,                                         // 94: looprpc.LiquidityParameters.EasyAssetParamsEntry
-	(*lnrpc.OpenChannelRequest)(nil),            // 95: lnrpc.OpenChannelRequest
-	(*swapserverrpc.RouteHint)(nil),             // 96: looprpc.RouteHint
-	(*lnrpc.OutPoint)(nil),                      // 97: lnrpc.OutPoint
+	(StaticAddressType)(0),                      // 10: looprpc.StaticAddressType
+	(ListSwapsFilter_SwapTypeFilter)(0),         // 11: looprpc.ListSwapsFilter.SwapTypeFilter
+	(*StaticOpenChannelRequest)(nil),            // 12: looprpc.StaticOpenChannelRequest
+	(*StaticOpenChannelResponse)(nil),           // 13: looprpc.StaticOpenChannelResponse
+	(*StopDaemonRequest)(nil),                   // 14: looprpc.StopDaemonRequest
+	(*StopDaemonResponse)(nil),                  // 15: looprpc.StopDaemonResponse
+	(*LoopOutRequest)(nil),                      // 16: looprpc.LoopOutRequest
+	(*LoopInRequest)(nil),                       // 17: looprpc.LoopInRequest
+	(*SwapResponse)(nil),                        // 18: looprpc.SwapResponse
+	(*MonitorRequest)(nil),                      // 19: looprpc.MonitorRequest
+	(*SwapStatus)(nil),                          // 20: looprpc.SwapStatus
+	(*ListSwapsRequest)(nil),                    // 21: looprpc.ListSwapsRequest
+	(*ListSwapsFilter)(nil),                     // 22: looprpc.ListSwapsFilter
+	(*ListSwapsResponse)(nil),                   // 23: looprpc.ListSwapsResponse
+	(*SweepHtlcRequest)(nil),                    // 24: looprpc.SweepHtlcRequest
+	(*SweepHtlcResponse)(nil),                   // 25: looprpc.SweepHtlcResponse
+	(*PublishNotRequested)(nil),                 // 26: looprpc.PublishNotRequested
+	(*PublishSucceeded)(nil),                    // 27: looprpc.PublishSucceeded
+	(*PublishFailed)(nil),                       // 28: looprpc.PublishFailed
+	(*SwapInfoRequest)(nil),                     // 29: looprpc.SwapInfoRequest
+	(*TermsRequest)(nil),                        // 30: looprpc.TermsRequest
+	(*InTermsResponse)(nil),                     // 31: looprpc.InTermsResponse
+	(*OutTermsResponse)(nil),                    // 32: looprpc.OutTermsResponse
+	(*QuoteRequest)(nil),                        // 33: looprpc.QuoteRequest
+	(*InQuoteResponse)(nil),                     // 34: looprpc.InQuoteResponse
+	(*OutQuoteResponse)(nil),                    // 35: looprpc.OutQuoteResponse
+	(*ProbeRequest)(nil),                        // 36: looprpc.ProbeRequest
+	(*ProbeResponse)(nil),                       // 37: looprpc.ProbeResponse
+	(*TokensRequest)(nil),                       // 38: looprpc.TokensRequest
+	(*TokensResponse)(nil),                      // 39: looprpc.TokensResponse
+	(*FetchL402TokenRequest)(nil),               // 40: looprpc.FetchL402TokenRequest
+	(*FetchL402TokenResponse)(nil),              // 41: looprpc.FetchL402TokenResponse
+	(*L402Token)(nil),                           // 42: looprpc.L402Token
+	(*LoopStats)(nil),                           // 43: looprpc.LoopStats
+	(*GetInfoRequest)(nil),                      // 44: looprpc.GetInfoRequest
+	(*GetInfoResponse)(nil),                     // 45: looprpc.GetInfoResponse
+	(*GetLiquidityParamsRequest)(nil),           // 46: looprpc.GetLiquidityParamsRequest
+	(*LiquidityParameters)(nil),                 // 47: looprpc.LiquidityParameters
+	(*EasyAssetAutoloopParams)(nil),             // 48: looprpc.EasyAssetAutoloopParams
+	(*LiquidityRule)(nil),                       // 49: looprpc.LiquidityRule
+	(*SetLiquidityParamsRequest)(nil),           // 50: looprpc.SetLiquidityParamsRequest
+	(*SetLiquidityParamsResponse)(nil),          // 51: looprpc.SetLiquidityParamsResponse
+	(*SuggestSwapsRequest)(nil),                 // 52: looprpc.SuggestSwapsRequest
+	(*Disqualified)(nil),                        // 53: looprpc.Disqualified
+	(*SuggestSwapsResponse)(nil),                // 54: looprpc.SuggestSwapsResponse
+	(*AbandonSwapRequest)(nil),                  // 55: looprpc.AbandonSwapRequest
+	(*AbandonSwapResponse)(nil),                 // 56: looprpc.AbandonSwapResponse
+	(*ListReservationsRequest)(nil),             // 57: looprpc.ListReservationsRequest
+	(*ListReservationsResponse)(nil),            // 58: looprpc.ListReservationsResponse
+	(*ClientReservation)(nil),                   // 59: looprpc.ClientReservation
+	(*InstantOutRequest)(nil),                   // 60: looprpc.InstantOutRequest
+	(*InstantOutResponse)(nil),                  // 61: looprpc.InstantOutResponse
+	(*InstantOutQuoteRequest)(nil),              // 62: looprpc.InstantOutQuoteRequest
+	(*InstantOutQuoteResponse)(nil),             // 63: looprpc.InstantOutQuoteResponse
+	(*ListInstantOutsRequest)(nil),              // 64: looprpc.ListInstantOutsRequest
+	(*ListInstantOutsResponse)(nil),             // 65: looprpc.ListInstantOutsResponse
+	(*InstantOut)(nil),                          // 66: looprpc.InstantOut
+	(*NewStaticAddressRequest)(nil),             // 67: looprpc.NewStaticAddressRequest
+	(*NewStaticAddressResponse)(nil),            // 68: looprpc.NewStaticAddressResponse
+	(*UpdateStaticAddressLabelRequest)(nil),     // 69: looprpc.UpdateStaticAddressLabelRequest
+	(*UpdateStaticAddressLabelResponse)(nil),    // 70: looprpc.UpdateStaticAddressLabelResponse
+	(*ListUnspentDepositsRequest)(nil),          // 71: looprpc.ListUnspentDepositsRequest
+	(*ListUnspentDepositsResponse)(nil),         // 72: looprpc.ListUnspentDepositsResponse
+	(*Utxo)(nil),                                // 73: looprpc.Utxo
+	(*WithdrawDepositsRequest)(nil),             // 74: looprpc.WithdrawDepositsRequest
+	(*WithdrawDepositsResponse)(nil),            // 75: looprpc.WithdrawDepositsResponse
+	(*ListStaticAddressDepositsRequest)(nil),    // 76: looprpc.ListStaticAddressDepositsRequest
+	(*ListStaticAddressDepositsResponse)(nil),   // 77: looprpc.ListStaticAddressDepositsResponse
+	(*ListStaticAddressWithdrawalRequest)(nil),  // 78: looprpc.ListStaticAddressWithdrawalRequest
+	(*ListStaticAddressWithdrawalResponse)(nil), // 79: looprpc.ListStaticAddressWithdrawalResponse
+	(*ListStaticAddressSwapsRequest)(nil),       // 80: looprpc.ListStaticAddressSwapsRequest
+	(*ListStaticAddressSwapsResponse)(nil),      // 81: looprpc.ListStaticAddressSwapsResponse
+	(*StaticAddressSummaryRequest)(nil),         // 82: looprpc.StaticAddressSummaryRequest
+	(*StaticAddressSummaryResponse)(nil),        // 83: looprpc.StaticAddressSummaryResponse
+	(*Deposit)(nil),                             // 84: looprpc.Deposit
+	(*StaticAddressWithdrawal)(nil),             // 85: looprpc.StaticAddressWithdrawal
+	(*StaticAddressLoopInSwap)(nil),             // 86: looprpc.StaticAddressLoopInSwap
+	(*StaticAddressLoopInRequest)(nil),          // 87: looprpc.StaticAddressLoopInRequest
+	(*StaticAddressLoopInResponse)(nil),         // 88: looprpc.StaticAddressLoopInResponse
+	(*AssetLoopOutRequest)(nil),                 // 89: looprpc.AssetLoopOutRequest
+	(*AssetRfqInfo)(nil),                        // 90: looprpc.AssetRfqInfo
+	(*FixedPoint)(nil),                          // 91: looprpc.FixedPoint
+	(*AssetLoopOutInfo)(nil),                    // 92: looprpc.AssetLoopOutInfo
+	(*StatelessRecovery)(nil),                   // 93: looprpc.StatelessRecovery
+	(*CooperativeSweep)(nil),                    // 94: looprpc.CooperativeSweep
+	(*ListStaticAddressesRequest)(nil),          // 95: looprpc.ListStaticAddressesRequest
+	(*StaticAddressInfo)(nil),                   // 96: looprpc.StaticAddressInfo
+	(*ListStaticAddressesResponse)(nil),         // 97: looprpc.ListStaticAddressesResponse
+	nil,                                         // 98: looprpc.LiquidityParameters.EasyAssetParamsEntry
+	(*lnrpc.OpenChannelRequest)(nil),            // 99: lnrpc.OpenChannelRequest
+	(*swapserverrpc.RouteHint)(nil),             // 100: looprpc.RouteHint
+	(*lnrpc.OutPoint)(nil),                      // 101: lnrpc.OutPoint
 }
 var file_client_proto_depIdxs = []int32{
-	95, // 0: looprpc.StaticOpenChannelRequest.open_channel_request:type_name -> lnrpc.OpenChannelRequest
-	0,  // 1: looprpc.LoopOutRequest.account_addr_type:type_name -> looprpc.AddressType
-	88, // 2: looprpc.LoopOutRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
-	89, // 3: looprpc.LoopOutRequest.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
-	96, // 4: looprpc.LoopInRequest.route_hints:type_name -> looprpc.RouteHint
-	1,  // 5: looprpc.SwapStatus.type:type_name -> looprpc.SwapType
-	2,  // 6: looprpc.SwapStatus.state:type_name -> looprpc.SwapState
-	9,  // 7: looprpc.SwapStatus.static_loop_in_state:type_name -> looprpc.StaticAddressLoopInSwapState
-	3,  // 8: looprpc.SwapStatus.failure_reason:type_name -> looprpc.FailureReason
-	91, // 9: looprpc.SwapStatus.asset_info:type_name -> looprpc.AssetLoopOutInfo
-	21, // 10: looprpc.ListSwapsRequest.list_swap_filter:type_name -> looprpc.ListSwapsFilter
-	10, // 11: looprpc.ListSwapsFilter.swap_type:type_name -> looprpc.ListSwapsFilter.SwapTypeFilter
-	19, // 12: looprpc.ListSwapsResponse.swaps:type_name -> looprpc.SwapStatus
-	92, // 13: looprpc.SweepHtlcRequest.stateless_recovery:type_name -> looprpc.StatelessRecovery
-	93, // 14: looprpc.SweepHtlcRequest.cooperative:type_name -> looprpc.CooperativeSweep
-	25, // 15: looprpc.SweepHtlcResponse.not_requested:type_name -> looprpc.PublishNotRequested
-	26, // 16: looprpc.SweepHtlcResponse.published:type_name -> looprpc.PublishSucceeded
-	27, // 17: looprpc.SweepHtlcResponse.failed:type_name -> looprpc.PublishFailed
-	96, // 18: looprpc.QuoteRequest.loop_in_route_hints:type_name -> looprpc.RouteHint
-	88, // 19: looprpc.QuoteRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
-	89, // 20: looprpc.OutQuoteResponse.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
-	96, // 21: looprpc.ProbeRequest.route_hints:type_name -> looprpc.RouteHint
-	41, // 22: looprpc.TokensResponse.tokens:type_name -> looprpc.L402Token
-	42, // 23: looprpc.GetInfoResponse.loop_out_stats:type_name -> looprpc.LoopStats
-	42, // 24: looprpc.GetInfoResponse.loop_in_stats:type_name -> looprpc.LoopStats
-	48, // 25: looprpc.LiquidityParameters.rules:type_name -> looprpc.LiquidityRule
-	0,  // 26: looprpc.LiquidityParameters.account_addr_type:type_name -> looprpc.AddressType
-	94, // 27: looprpc.LiquidityParameters.easy_asset_params:type_name -> looprpc.LiquidityParameters.EasyAssetParamsEntry
-	4,  // 28: looprpc.LiquidityParameters.loop_in_source:type_name -> looprpc.LoopInSource
-	1,  // 29: looprpc.LiquidityRule.swap_type:type_name -> looprpc.SwapType
-	5,  // 30: looprpc.LiquidityRule.type:type_name -> looprpc.LiquidityRuleType
-	46, // 31: looprpc.SetLiquidityParamsRequest.parameters:type_name -> looprpc.LiquidityParameters
-	6,  // 32: looprpc.Disqualified.reason:type_name -> looprpc.AutoReason
-	15, // 33: looprpc.SuggestSwapsResponse.loop_out:type_name -> looprpc.LoopOutRequest
-	16, // 34: looprpc.SuggestSwapsResponse.loop_in:type_name -> looprpc.LoopInRequest
-	86, // 35: looprpc.SuggestSwapsResponse.static_loop_in:type_name -> looprpc.StaticAddressLoopInRequest
-	52, // 36: looprpc.SuggestSwapsResponse.disqualified:type_name -> looprpc.Disqualified
-	6,  // 37: looprpc.SuggestSwapsResponse.easy_autoloop_reason:type_name -> looprpc.AutoReason
-	58, // 38: looprpc.ListReservationsResponse.reservations:type_name -> looprpc.ClientReservation
-	65, // 39: looprpc.ListInstantOutsResponse.swaps:type_name -> looprpc.InstantOut
-	72, // 40: looprpc.ListUnspentDepositsResponse.utxos:type_name -> looprpc.Utxo
-	97, // 41: looprpc.WithdrawDepositsRequest.outpoints:type_name -> lnrpc.OutPoint
-	7,  // 42: looprpc.ListStaticAddressDepositsRequest.state_filter:type_name -> looprpc.DepositState
-	83, // 43: looprpc.ListStaticAddressDepositsResponse.filtered_deposits:type_name -> looprpc.Deposit
-	84, // 44: looprpc.ListStaticAddressWithdrawalResponse.withdrawals:type_name -> looprpc.StaticAddressWithdrawal
-	85, // 45: looprpc.ListStaticAddressSwapsResponse.swaps:type_name -> looprpc.StaticAddressLoopInSwap
-	7,  // 46: looprpc.Deposit.state:type_name -> looprpc.DepositState
-	8,  // 47: looprpc.Deposit.cost_onchain_status:type_name -> looprpc.OnchainCostStatus
-	83, // 48: looprpc.StaticAddressWithdrawal.deposits:type_name -> looprpc.Deposit
-	9,  // 49: looprpc.StaticAddressLoopInSwap.state:type_name -> looprpc.StaticAddressLoopInSwapState
-	83, // 50: looprpc.StaticAddressLoopInSwap.deposits:type_name -> looprpc.Deposit
-	8,  // 51: looprpc.StaticAddressLoopInSwap.cost_onchain_status:type_name -> looprpc.OnchainCostStatus
-	96, // 52: looprpc.StaticAddressLoopInRequest.route_hints:type_name -> looprpc.RouteHint
-	83, // 53: looprpc.StaticAddressLoopInResponse.used_deposits:type_name -> looprpc.Deposit
-	90, // 54: looprpc.AssetRfqInfo.prepay_asset_rate:type_name -> looprpc.FixedPoint
-	90, // 55: looprpc.AssetRfqInfo.swap_asset_rate:type_name -> looprpc.FixedPoint
-	47, // 56: looprpc.LiquidityParameters.EasyAssetParamsEntry.value:type_name -> looprpc.EasyAssetAutoloopParams
-	15, // 57: looprpc.SwapClient.LoopOut:input_type -> looprpc.LoopOutRequest
-	16, // 58: looprpc.SwapClient.LoopIn:input_type -> looprpc.LoopInRequest
-	18, // 59: looprpc.SwapClient.Monitor:input_type -> looprpc.MonitorRequest
-	20, // 60: looprpc.SwapClient.ListSwaps:input_type -> looprpc.ListSwapsRequest
-	23, // 61: looprpc.SwapClient.SweepHtlc:input_type -> looprpc.SweepHtlcRequest
-	28, // 62: looprpc.SwapClient.SwapInfo:input_type -> looprpc.SwapInfoRequest
-	54, // 63: looprpc.SwapClient.AbandonSwap:input_type -> looprpc.AbandonSwapRequest
-	29, // 64: looprpc.SwapClient.LoopOutTerms:input_type -> looprpc.TermsRequest
-	32, // 65: looprpc.SwapClient.LoopOutQuote:input_type -> looprpc.QuoteRequest
-	29, // 66: looprpc.SwapClient.GetLoopInTerms:input_type -> looprpc.TermsRequest
-	32, // 67: looprpc.SwapClient.GetLoopInQuote:input_type -> looprpc.QuoteRequest
-	35, // 68: looprpc.SwapClient.Probe:input_type -> looprpc.ProbeRequest
-	37, // 69: looprpc.SwapClient.GetL402Tokens:input_type -> looprpc.TokensRequest
-	37, // 70: looprpc.SwapClient.GetLsatTokens:input_type -> looprpc.TokensRequest
-	39, // 71: looprpc.SwapClient.FetchL402Token:input_type -> looprpc.FetchL402TokenRequest
-	43, // 72: looprpc.SwapClient.GetInfo:input_type -> looprpc.GetInfoRequest
-	13, // 73: looprpc.SwapClient.StopDaemon:input_type -> looprpc.StopDaemonRequest
-	45, // 74: looprpc.SwapClient.GetLiquidityParams:input_type -> looprpc.GetLiquidityParamsRequest
-	49, // 75: looprpc.SwapClient.SetLiquidityParams:input_type -> looprpc.SetLiquidityParamsRequest
-	51, // 76: looprpc.SwapClient.SuggestSwaps:input_type -> looprpc.SuggestSwapsRequest
-	56, // 77: looprpc.SwapClient.ListReservations:input_type -> looprpc.ListReservationsRequest
-	59, // 78: looprpc.SwapClient.InstantOut:input_type -> looprpc.InstantOutRequest
-	61, // 79: looprpc.SwapClient.InstantOutQuote:input_type -> looprpc.InstantOutQuoteRequest
-	63, // 80: looprpc.SwapClient.ListInstantOuts:input_type -> looprpc.ListInstantOutsRequest
-	66, // 81: looprpc.SwapClient.NewStaticAddress:input_type -> looprpc.NewStaticAddressRequest
-	68, // 82: looprpc.SwapClient.UpdateStaticAddressLabel:input_type -> looprpc.UpdateStaticAddressLabelRequest
-	70, // 83: looprpc.SwapClient.ListUnspentDeposits:input_type -> looprpc.ListUnspentDepositsRequest
-	73, // 84: looprpc.SwapClient.WithdrawDeposits:input_type -> looprpc.WithdrawDepositsRequest
-	75, // 85: looprpc.SwapClient.ListStaticAddressDeposits:input_type -> looprpc.ListStaticAddressDepositsRequest
-	77, // 86: looprpc.SwapClient.ListStaticAddressWithdrawals:input_type -> looprpc.ListStaticAddressWithdrawalRequest
-	79, // 87: looprpc.SwapClient.ListStaticAddressSwaps:input_type -> looprpc.ListStaticAddressSwapsRequest
-	81, // 88: looprpc.SwapClient.GetStaticAddressSummary:input_type -> looprpc.StaticAddressSummaryRequest
-	86, // 89: looprpc.SwapClient.StaticAddressLoopIn:input_type -> looprpc.StaticAddressLoopInRequest
-	11, // 90: looprpc.SwapClient.StaticOpenChannel:input_type -> looprpc.StaticOpenChannelRequest
-	17, // 91: looprpc.SwapClient.LoopOut:output_type -> looprpc.SwapResponse
-	17, // 92: looprpc.SwapClient.LoopIn:output_type -> looprpc.SwapResponse
-	19, // 93: looprpc.SwapClient.Monitor:output_type -> looprpc.SwapStatus
-	22, // 94: looprpc.SwapClient.ListSwaps:output_type -> looprpc.ListSwapsResponse
-	24, // 95: looprpc.SwapClient.SweepHtlc:output_type -> looprpc.SweepHtlcResponse
-	19, // 96: looprpc.SwapClient.SwapInfo:output_type -> looprpc.SwapStatus
-	55, // 97: looprpc.SwapClient.AbandonSwap:output_type -> looprpc.AbandonSwapResponse
-	31, // 98: looprpc.SwapClient.LoopOutTerms:output_type -> looprpc.OutTermsResponse
-	34, // 99: looprpc.SwapClient.LoopOutQuote:output_type -> looprpc.OutQuoteResponse
-	30, // 100: looprpc.SwapClient.GetLoopInTerms:output_type -> looprpc.InTermsResponse
-	33, // 101: looprpc.SwapClient.GetLoopInQuote:output_type -> looprpc.InQuoteResponse
-	36, // 102: looprpc.SwapClient.Probe:output_type -> looprpc.ProbeResponse
-	38, // 103: looprpc.SwapClient.GetL402Tokens:output_type -> looprpc.TokensResponse
-	38, // 104: looprpc.SwapClient.GetLsatTokens:output_type -> looprpc.TokensResponse
-	40, // 105: looprpc.SwapClient.FetchL402Token:output_type -> looprpc.FetchL402TokenResponse
-	44, // 106: looprpc.SwapClient.GetInfo:output_type -> looprpc.GetInfoResponse
-	14, // 107: looprpc.SwapClient.StopDaemon:output_type -> looprpc.StopDaemonResponse
-	46, // 108: looprpc.SwapClient.GetLiquidityParams:output_type -> looprpc.LiquidityParameters
-	50, // 109: looprpc.SwapClient.SetLiquidityParams:output_type -> looprpc.SetLiquidityParamsResponse
-	53, // 110: looprpc.SwapClient.SuggestSwaps:output_type -> looprpc.SuggestSwapsResponse
-	57, // 111: looprpc.SwapClient.ListReservations:output_type -> looprpc.ListReservationsResponse
-	60, // 112: looprpc.SwapClient.InstantOut:output_type -> looprpc.InstantOutResponse
-	62, // 113: looprpc.SwapClient.InstantOutQuote:output_type -> looprpc.InstantOutQuoteResponse
-	64, // 114: looprpc.SwapClient.ListInstantOuts:output_type -> looprpc.ListInstantOutsResponse
-	67, // 115: looprpc.SwapClient.NewStaticAddress:output_type -> looprpc.NewStaticAddressResponse
-	69, // 116: looprpc.SwapClient.UpdateStaticAddressLabel:output_type -> looprpc.UpdateStaticAddressLabelResponse
-	71, // 117: looprpc.SwapClient.ListUnspentDeposits:output_type -> looprpc.ListUnspentDepositsResponse
-	74, // 118: looprpc.SwapClient.WithdrawDeposits:output_type -> looprpc.WithdrawDepositsResponse
-	76, // 119: looprpc.SwapClient.ListStaticAddressDeposits:output_type -> looprpc.ListStaticAddressDepositsResponse
-	78, // 120: looprpc.SwapClient.ListStaticAddressWithdrawals:output_type -> looprpc.ListStaticAddressWithdrawalResponse
-	80, // 121: looprpc.SwapClient.ListStaticAddressSwaps:output_type -> looprpc.ListStaticAddressSwapsResponse
-	82, // 122: looprpc.SwapClient.GetStaticAddressSummary:output_type -> looprpc.StaticAddressSummaryResponse
-	87, // 123: looprpc.SwapClient.StaticAddressLoopIn:output_type -> looprpc.StaticAddressLoopInResponse
-	12, // 124: looprpc.SwapClient.StaticOpenChannel:output_type -> looprpc.StaticOpenChannelResponse
-	91, // [91:125] is the sub-list for method output_type
-	57, // [57:91] is the sub-list for method input_type
-	57, // [57:57] is the sub-list for extension type_name
-	57, // [57:57] is the sub-list for extension extendee
-	0,  // [0:57] is the sub-list for field type_name
+	99,  // 0: looprpc.StaticOpenChannelRequest.open_channel_request:type_name -> lnrpc.OpenChannelRequest
+	0,   // 1: looprpc.LoopOutRequest.account_addr_type:type_name -> looprpc.AddressType
+	89,  // 2: looprpc.LoopOutRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
+	90,  // 3: looprpc.LoopOutRequest.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
+	100, // 4: looprpc.LoopInRequest.route_hints:type_name -> looprpc.RouteHint
+	1,   // 5: looprpc.SwapStatus.type:type_name -> looprpc.SwapType
+	2,   // 6: looprpc.SwapStatus.state:type_name -> looprpc.SwapState
+	9,   // 7: looprpc.SwapStatus.static_loop_in_state:type_name -> looprpc.StaticAddressLoopInSwapState
+	3,   // 8: looprpc.SwapStatus.failure_reason:type_name -> looprpc.FailureReason
+	92,  // 9: looprpc.SwapStatus.asset_info:type_name -> looprpc.AssetLoopOutInfo
+	22,  // 10: looprpc.ListSwapsRequest.list_swap_filter:type_name -> looprpc.ListSwapsFilter
+	11,  // 11: looprpc.ListSwapsFilter.swap_type:type_name -> looprpc.ListSwapsFilter.SwapTypeFilter
+	20,  // 12: looprpc.ListSwapsResponse.swaps:type_name -> looprpc.SwapStatus
+	93,  // 13: looprpc.SweepHtlcRequest.stateless_recovery:type_name -> looprpc.StatelessRecovery
+	94,  // 14: looprpc.SweepHtlcRequest.cooperative:type_name -> looprpc.CooperativeSweep
+	26,  // 15: looprpc.SweepHtlcResponse.not_requested:type_name -> looprpc.PublishNotRequested
+	27,  // 16: looprpc.SweepHtlcResponse.published:type_name -> looprpc.PublishSucceeded
+	28,  // 17: looprpc.SweepHtlcResponse.failed:type_name -> looprpc.PublishFailed
+	100, // 18: looprpc.QuoteRequest.loop_in_route_hints:type_name -> looprpc.RouteHint
+	89,  // 19: looprpc.QuoteRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
+	90,  // 20: looprpc.OutQuoteResponse.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
+	100, // 21: looprpc.ProbeRequest.route_hints:type_name -> looprpc.RouteHint
+	42,  // 22: looprpc.TokensResponse.tokens:type_name -> looprpc.L402Token
+	43,  // 23: looprpc.GetInfoResponse.loop_out_stats:type_name -> looprpc.LoopStats
+	43,  // 24: looprpc.GetInfoResponse.loop_in_stats:type_name -> looprpc.LoopStats
+	49,  // 25: looprpc.LiquidityParameters.rules:type_name -> looprpc.LiquidityRule
+	0,   // 26: looprpc.LiquidityParameters.account_addr_type:type_name -> looprpc.AddressType
+	98,  // 27: looprpc.LiquidityParameters.easy_asset_params:type_name -> looprpc.LiquidityParameters.EasyAssetParamsEntry
+	4,   // 28: looprpc.LiquidityParameters.loop_in_source:type_name -> looprpc.LoopInSource
+	1,   // 29: looprpc.LiquidityRule.swap_type:type_name -> looprpc.SwapType
+	5,   // 30: looprpc.LiquidityRule.type:type_name -> looprpc.LiquidityRuleType
+	47,  // 31: looprpc.SetLiquidityParamsRequest.parameters:type_name -> looprpc.LiquidityParameters
+	6,   // 32: looprpc.Disqualified.reason:type_name -> looprpc.AutoReason
+	16,  // 33: looprpc.SuggestSwapsResponse.loop_out:type_name -> looprpc.LoopOutRequest
+	17,  // 34: looprpc.SuggestSwapsResponse.loop_in:type_name -> looprpc.LoopInRequest
+	87,  // 35: looprpc.SuggestSwapsResponse.static_loop_in:type_name -> looprpc.StaticAddressLoopInRequest
+	53,  // 36: looprpc.SuggestSwapsResponse.disqualified:type_name -> looprpc.Disqualified
+	6,   // 37: looprpc.SuggestSwapsResponse.easy_autoloop_reason:type_name -> looprpc.AutoReason
+	59,  // 38: looprpc.ListReservationsResponse.reservations:type_name -> looprpc.ClientReservation
+	66,  // 39: looprpc.ListInstantOutsResponse.swaps:type_name -> looprpc.InstantOut
+	73,  // 40: looprpc.ListUnspentDepositsResponse.utxos:type_name -> looprpc.Utxo
+	101, // 41: looprpc.WithdrawDepositsRequest.outpoints:type_name -> lnrpc.OutPoint
+	7,   // 42: looprpc.ListStaticAddressDepositsRequest.state_filter:type_name -> looprpc.DepositState
+	84,  // 43: looprpc.ListStaticAddressDepositsResponse.filtered_deposits:type_name -> looprpc.Deposit
+	85,  // 44: looprpc.ListStaticAddressWithdrawalResponse.withdrawals:type_name -> looprpc.StaticAddressWithdrawal
+	86,  // 45: looprpc.ListStaticAddressSwapsResponse.swaps:type_name -> looprpc.StaticAddressLoopInSwap
+	7,   // 46: looprpc.Deposit.state:type_name -> looprpc.DepositState
+	8,   // 47: looprpc.Deposit.cost_onchain_status:type_name -> looprpc.OnchainCostStatus
+	84,  // 48: looprpc.StaticAddressWithdrawal.deposits:type_name -> looprpc.Deposit
+	9,   // 49: looprpc.StaticAddressLoopInSwap.state:type_name -> looprpc.StaticAddressLoopInSwapState
+	84,  // 50: looprpc.StaticAddressLoopInSwap.deposits:type_name -> looprpc.Deposit
+	8,   // 51: looprpc.StaticAddressLoopInSwap.cost_onchain_status:type_name -> looprpc.OnchainCostStatus
+	100, // 52: looprpc.StaticAddressLoopInRequest.route_hints:type_name -> looprpc.RouteHint
+	84,  // 53: looprpc.StaticAddressLoopInResponse.used_deposits:type_name -> looprpc.Deposit
+	91,  // 54: looprpc.AssetRfqInfo.prepay_asset_rate:type_name -> looprpc.FixedPoint
+	91,  // 55: looprpc.AssetRfqInfo.swap_asset_rate:type_name -> looprpc.FixedPoint
+	7,   // 56: looprpc.ListStaticAddressesRequest.state_filter:type_name -> looprpc.DepositState
+	10,  // 57: looprpc.StaticAddressInfo.type:type_name -> looprpc.StaticAddressType
+	84,  // 58: looprpc.StaticAddressInfo.deposits:type_name -> looprpc.Deposit
+	96,  // 59: looprpc.ListStaticAddressesResponse.addresses:type_name -> looprpc.StaticAddressInfo
+	48,  // 60: looprpc.LiquidityParameters.EasyAssetParamsEntry.value:type_name -> looprpc.EasyAssetAutoloopParams
+	16,  // 61: looprpc.SwapClient.LoopOut:input_type -> looprpc.LoopOutRequest
+	17,  // 62: looprpc.SwapClient.LoopIn:input_type -> looprpc.LoopInRequest
+	19,  // 63: looprpc.SwapClient.Monitor:input_type -> looprpc.MonitorRequest
+	21,  // 64: looprpc.SwapClient.ListSwaps:input_type -> looprpc.ListSwapsRequest
+	24,  // 65: looprpc.SwapClient.SweepHtlc:input_type -> looprpc.SweepHtlcRequest
+	29,  // 66: looprpc.SwapClient.SwapInfo:input_type -> looprpc.SwapInfoRequest
+	55,  // 67: looprpc.SwapClient.AbandonSwap:input_type -> looprpc.AbandonSwapRequest
+	30,  // 68: looprpc.SwapClient.LoopOutTerms:input_type -> looprpc.TermsRequest
+	33,  // 69: looprpc.SwapClient.LoopOutQuote:input_type -> looprpc.QuoteRequest
+	30,  // 70: looprpc.SwapClient.GetLoopInTerms:input_type -> looprpc.TermsRequest
+	33,  // 71: looprpc.SwapClient.GetLoopInQuote:input_type -> looprpc.QuoteRequest
+	36,  // 72: looprpc.SwapClient.Probe:input_type -> looprpc.ProbeRequest
+	38,  // 73: looprpc.SwapClient.GetL402Tokens:input_type -> looprpc.TokensRequest
+	38,  // 74: looprpc.SwapClient.GetLsatTokens:input_type -> looprpc.TokensRequest
+	40,  // 75: looprpc.SwapClient.FetchL402Token:input_type -> looprpc.FetchL402TokenRequest
+	44,  // 76: looprpc.SwapClient.GetInfo:input_type -> looprpc.GetInfoRequest
+	14,  // 77: looprpc.SwapClient.StopDaemon:input_type -> looprpc.StopDaemonRequest
+	46,  // 78: looprpc.SwapClient.GetLiquidityParams:input_type -> looprpc.GetLiquidityParamsRequest
+	50,  // 79: looprpc.SwapClient.SetLiquidityParams:input_type -> looprpc.SetLiquidityParamsRequest
+	52,  // 80: looprpc.SwapClient.SuggestSwaps:input_type -> looprpc.SuggestSwapsRequest
+	57,  // 81: looprpc.SwapClient.ListReservations:input_type -> looprpc.ListReservationsRequest
+	60,  // 82: looprpc.SwapClient.InstantOut:input_type -> looprpc.InstantOutRequest
+	62,  // 83: looprpc.SwapClient.InstantOutQuote:input_type -> looprpc.InstantOutQuoteRequest
+	64,  // 84: looprpc.SwapClient.ListInstantOuts:input_type -> looprpc.ListInstantOutsRequest
+	67,  // 85: looprpc.SwapClient.NewStaticAddress:input_type -> looprpc.NewStaticAddressRequest
+	69,  // 86: looprpc.SwapClient.UpdateStaticAddressLabel:input_type -> looprpc.UpdateStaticAddressLabelRequest
+	71,  // 87: looprpc.SwapClient.ListUnspentDeposits:input_type -> looprpc.ListUnspentDepositsRequest
+	74,  // 88: looprpc.SwapClient.WithdrawDeposits:input_type -> looprpc.WithdrawDepositsRequest
+	76,  // 89: looprpc.SwapClient.ListStaticAddressDeposits:input_type -> looprpc.ListStaticAddressDepositsRequest
+	78,  // 90: looprpc.SwapClient.ListStaticAddressWithdrawals:input_type -> looprpc.ListStaticAddressWithdrawalRequest
+	80,  // 91: looprpc.SwapClient.ListStaticAddressSwaps:input_type -> looprpc.ListStaticAddressSwapsRequest
+	82,  // 92: looprpc.SwapClient.GetStaticAddressSummary:input_type -> looprpc.StaticAddressSummaryRequest
+	87,  // 93: looprpc.SwapClient.StaticAddressLoopIn:input_type -> looprpc.StaticAddressLoopInRequest
+	12,  // 94: looprpc.SwapClient.StaticOpenChannel:input_type -> looprpc.StaticOpenChannelRequest
+	95,  // 95: looprpc.SwapClient.ListStaticAddresses:input_type -> looprpc.ListStaticAddressesRequest
+	18,  // 96: looprpc.SwapClient.LoopOut:output_type -> looprpc.SwapResponse
+	18,  // 97: looprpc.SwapClient.LoopIn:output_type -> looprpc.SwapResponse
+	20,  // 98: looprpc.SwapClient.Monitor:output_type -> looprpc.SwapStatus
+	23,  // 99: looprpc.SwapClient.ListSwaps:output_type -> looprpc.ListSwapsResponse
+	25,  // 100: looprpc.SwapClient.SweepHtlc:output_type -> looprpc.SweepHtlcResponse
+	20,  // 101: looprpc.SwapClient.SwapInfo:output_type -> looprpc.SwapStatus
+	56,  // 102: looprpc.SwapClient.AbandonSwap:output_type -> looprpc.AbandonSwapResponse
+	32,  // 103: looprpc.SwapClient.LoopOutTerms:output_type -> looprpc.OutTermsResponse
+	35,  // 104: looprpc.SwapClient.LoopOutQuote:output_type -> looprpc.OutQuoteResponse
+	31,  // 105: looprpc.SwapClient.GetLoopInTerms:output_type -> looprpc.InTermsResponse
+	34,  // 106: looprpc.SwapClient.GetLoopInQuote:output_type -> looprpc.InQuoteResponse
+	37,  // 107: looprpc.SwapClient.Probe:output_type -> looprpc.ProbeResponse
+	39,  // 108: looprpc.SwapClient.GetL402Tokens:output_type -> looprpc.TokensResponse
+	39,  // 109: looprpc.SwapClient.GetLsatTokens:output_type -> looprpc.TokensResponse
+	41,  // 110: looprpc.SwapClient.FetchL402Token:output_type -> looprpc.FetchL402TokenResponse
+	45,  // 111: looprpc.SwapClient.GetInfo:output_type -> looprpc.GetInfoResponse
+	15,  // 112: looprpc.SwapClient.StopDaemon:output_type -> looprpc.StopDaemonResponse
+	47,  // 113: looprpc.SwapClient.GetLiquidityParams:output_type -> looprpc.LiquidityParameters
+	51,  // 114: looprpc.SwapClient.SetLiquidityParams:output_type -> looprpc.SetLiquidityParamsResponse
+	54,  // 115: looprpc.SwapClient.SuggestSwaps:output_type -> looprpc.SuggestSwapsResponse
+	58,  // 116: looprpc.SwapClient.ListReservations:output_type -> looprpc.ListReservationsResponse
+	61,  // 117: looprpc.SwapClient.InstantOut:output_type -> looprpc.InstantOutResponse
+	63,  // 118: looprpc.SwapClient.InstantOutQuote:output_type -> looprpc.InstantOutQuoteResponse
+	65,  // 119: looprpc.SwapClient.ListInstantOuts:output_type -> looprpc.ListInstantOutsResponse
+	68,  // 120: looprpc.SwapClient.NewStaticAddress:output_type -> looprpc.NewStaticAddressResponse
+	70,  // 121: looprpc.SwapClient.UpdateStaticAddressLabel:output_type -> looprpc.UpdateStaticAddressLabelResponse
+	72,  // 122: looprpc.SwapClient.ListUnspentDeposits:output_type -> looprpc.ListUnspentDepositsResponse
+	75,  // 123: looprpc.SwapClient.WithdrawDeposits:output_type -> looprpc.WithdrawDepositsResponse
+	77,  // 124: looprpc.SwapClient.ListStaticAddressDeposits:output_type -> looprpc.ListStaticAddressDepositsResponse
+	79,  // 125: looprpc.SwapClient.ListStaticAddressWithdrawals:output_type -> looprpc.ListStaticAddressWithdrawalResponse
+	81,  // 126: looprpc.SwapClient.ListStaticAddressSwaps:output_type -> looprpc.ListStaticAddressSwapsResponse
+	83,  // 127: looprpc.SwapClient.GetStaticAddressSummary:output_type -> looprpc.StaticAddressSummaryResponse
+	88,  // 128: looprpc.SwapClient.StaticAddressLoopIn:output_type -> looprpc.StaticAddressLoopInResponse
+	13,  // 129: looprpc.SwapClient.StaticOpenChannel:output_type -> looprpc.StaticOpenChannelResponse
+	97,  // 130: looprpc.SwapClient.ListStaticAddresses:output_type -> looprpc.ListStaticAddressesResponse
+	96,  // [96:131] is the sub-list for method output_type
+	61,  // [61:96] is the sub-list for method input_type
+	61,  // [61:61] is the sub-list for extension type_name
+	61,  // [61:61] is the sub-list for extension extendee
+	0,   // [0:61] is the sub-list for field type_name
 }
 
 func init() { file_client_proto_init() }
@@ -8446,8 +8787,8 @@ func file_client_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_client_proto_rawDesc), len(file_client_proto_rawDesc)),
-			NumEnums:      11,
-			NumMessages:   84,
+			NumEnums:      12,
+			NumMessages:   87,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

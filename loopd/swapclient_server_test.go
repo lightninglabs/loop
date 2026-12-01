@@ -2762,6 +2762,8 @@ func TestStaticAddressLabels(t *testing.T) {
 
 // mockDepositStore implements deposit.Store minimally for DepositsForOutpoints.
 type mockDepositStore struct {
+	deposit.Store
+
 	byOutpoint map[string]*deposit.Deposit
 }
 
@@ -2812,6 +2814,8 @@ func (s *mockDepositStore) SetOnchainCosts(_ context.Context,
 // listUnspentDepositManager backs ListUnspentDeposits tests without requiring
 // the full deposit manager event loop.
 type listUnspentDepositManager struct {
+	staticAddressDepositManager
+
 	byOutpoint      map[string]*deposit.Deposit
 	activeOutpoints map[wire.OutPoint]bool
 

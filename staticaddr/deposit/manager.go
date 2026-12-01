@@ -1337,6 +1337,31 @@ func (m *Manager) GetVisibleDeposits(ctx context.Context) ([]*Deposit, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.visibleDepositsLocked(deposits), nil
+}
+
+// GetVisibleAddressDeposits returns a page of addresses, applying the normal
+// visibility rules to their deposits when those are requested.
+func (m *Manager) GetVisibleAddressDeposits(ctx context.Context, labels []string,
+	afterID, limit int32, includeDeposits bool) ([]AddressDeposits, int32,
+	error) {
+
+	groups, nextID, err := m.cfg.Store.AddressDeposits(
+		ctx, labels, afterID, limit, includeDeposits,
+	)
+	if err != nil || !includeDeposits {
+		return groups, nextID, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range groups {
+		groups[i].Deposits = m.visibleDepositsLocked(groups[i].Deposits)
+	}
+	return groups, nextID, nil
+}
+
+func (m *Manager) visibleDepositsLocked(deposits []*Deposit) []*Deposit {
 	liveCacheReady := len(m.deposits) > 0
 	filtered := make([]*Deposit, 0, len(deposits))
 	for _, d := range deposits {
@@ -1349,7 +1374,7 @@ func (m *Manager) GetVisibleDeposits(ctx context.Context) ([]*Deposit, error) {
 		filtered = append(filtered, d)
 	}
 
-	return filtered, nil
+	return filtered
 }
 
 // UpdateDeposit overrides all fields of the deposit with given ID in the store.

@@ -622,6 +622,25 @@ The following flags are supported:
 | `--max_confs="…"` | The maximum number of confirmations an output could have to be listed  | int  |      `0`      |
 | `--help` (`-h`)   | show help                                                              | bool |    `false`    |
 
+### `static listaddresses` subcommand
+
+List all saved static addresses, including unfunded addresses.
+
+Usage:
+
+```bash
+$ loop [GLOBAL FLAGS] static listaddresses [COMMAND FLAGS] [ARGUMENTS...]
+```
+
+The following flags are supported:
+
+| Name                 | Description                                                                                                                                                                                                                                                                                                                               | Type   | Default value |
+|----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------|:-------------:|
+| `--label="…"`        | match an exact, case-sensitive address label. Repeat to match any label. Commas are literal and an empty label matches unlabeled addresses                                                                                                                                                                                                | string |     `[]`      |
+| `--include-deposits` | include visible deposits for each address, optionally limited by --filter. Addresses with no matching deposits are included                                                                                                                                                                                                               | bool   |    `false`    |
+| `--filter="…"`       | specify a filter to only display deposits in the specified state. Leaving out the filter returns all deposits. The state can be one of the following:  deposited withdrawing withdrawn looping_in looped_in opening_channel channel_published publish_expired_deposit sweep_htlc_timeout htlc_timeout_swept wait_for_expiry_sweep expired | string |
+| `--help` (`-h`)      | show help                                                                                                                                                                                                                                                                                                                                 | bool   |    `false`    |
+
 ### `static listdeposits` subcommand
 
 Displays static address deposits. A filter can be applied to only show deposits in a specific state.
@@ -634,10 +653,10 @@ $ loop [GLOBAL FLAGS] static listdeposits [COMMAND FLAGS] [ARGUMENTS...]
 
 The following flags are supported:
 
-| Name            | Description                                                                                                                                                                                                                                                                                                                                      | Type   | Default value |
-|-----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------|:-------------:|
-| `--filter="…"`  | specify a filter to only display deposits in the specified state. Leaving out the filter returns all deposits. The state can be one of the following:  deposited withdrawing withdrawn looping_in looped_in opening_channel channel_published publish_expired_deposit sweep_htlc_timeout htlc_timeout_swept wait_for_expiry_sweep expired failed | string |
-| `--help` (`-h`) | show help                                                                                                                                                                                                                                                                                                                                        | bool   |    `false`    |
+| Name            | Description                                                                                                                                                                                                                                                                                                                               | Type   | Default value |
+|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------|:-------------:|
+| `--filter="…"`  | specify a filter to only display deposits in the specified state. Leaving out the filter returns all deposits. The state can be one of the following:  deposited withdrawing withdrawn looping_in looped_in opening_channel channel_published publish_expired_deposit sweep_htlc_timeout htlc_timeout_swept wait_for_expiry_sweep expired | string |
+| `--help` (`-h`) | show help                                                                                                                                                                                                                                                                                                                                 | bool   |    `false`    |
 
 ### `static listwithdrawals` subcommand
 

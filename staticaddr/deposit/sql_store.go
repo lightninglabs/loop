@@ -5,8 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -275,10 +277,175 @@ func (s *SqlStore) AllDeposits(ctx context.Context) ([]*Deposit, error) {
 	return allDeposits, nil
 }
 
+// AddressDeposits reads one address page and, when requested, the deposits
+// owned by those addresses in the same snapshot. The extra address determines
+// whether there is another page without reading its deposits.
+func (s *SqlStore) AddressDeposits(ctx context.Context, labels []string,
+	afterID, limit int32, includeDeposits bool) ([]AddressDeposits, int32,
+	error) {
+
+	if afterID < 0 || limit <= 0 || limit == math.MaxInt32 {
+		return nil, 0, fmt.Errorf("invalid static address page: "+
+			"after=%d limit=%d", afterID, limit)
+	}
+
+	tx, err := s.baseDB.DB.BeginTx(ctx, &sql.TxOptions{
+		ReadOnly:  true,
+		Isolation: sql.LevelRepeatableRead,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck
+
+	q := s.baseDB.WithTx(tx)
+	rows, err := listAddressPage(ctx, q, labels, afterID, limit+1)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var nextID int32
+	if len(rows) > int(limit) {
+		rows = rows[:limit]
+		nextID = rows[len(rows)-1].ID
+	}
+
+	groups := make([]AddressDeposits, len(rows))
+	for i, row := range rows {
+		params, err := address.ParametersFromRow(row)
+		if err != nil {
+			return nil, 0, err
+		}
+		groups[i].Address = params
+	}
+
+	if includeDeposits && len(groups) > 0 {
+		if err := loadPageDeposits(ctx, q, groups); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+
+	return groups, nextID, nil
+}
+
+func listAddressPage(ctx context.Context, q *sqlc.Queries, labels []string,
+	afterID, limit int32) ([]sqlc.StaticAddress, error) {
+
+	if len(labels) == 0 {
+		return q.ListStaticAddresses(ctx, sqlc.ListStaticAddressesParams{
+			AfterID:  afterID,
+			PageSize: limit,
+		})
+	}
+
+	// PostgreSQL and SQLite both expose the keys of a JSON object with
+	// json_each. Bind one set so the index can match exact labels,
+	// including labels that contain punctuation or are empty.
+	labelSet := make(map[string]struct{}, len(labels))
+	for _, label := range labels {
+		labelSet[label] = struct{}{}
+	}
+	encoded, err := json.Marshal(labelSet)
+	if err != nil {
+		return nil, err
+	}
+
+	return q.ListStaticAddressesByLabels(
+		ctx, sqlc.ListStaticAddressesByLabelsParams{
+			AfterID:    afterID,
+			PageSize:   limit,
+			LabelSet:   string(encoded),
+			LabelCount: int32(len(labelSet)),
+		},
+	)
+}
+
+func loadPageDeposits(ctx context.Context, q *sqlc.Queries,
+	groups []AddressDeposits) error {
+
+	indices := make(map[int32]int, len(groups))
+	for i, group := range groups {
+		indices[group.Address.ID] = i
+	}
+	encoded, err := json.Marshal(indices)
+	if err != nil {
+		return err
+	}
+
+	rows, err := q.DepositsForAddressPage(ctx, sqlc.DepositsForAddressPageParams{
+		AddressIds:   string(encoded),
+		AddressCount: int32(len(indices)),
+	})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if !row.UpdateState.Valid {
+			return fmt.Errorf("deposit %x missing state",
+				row.Deposit.DepositID)
+		}
+
+		group := &groups[indices[row.Deposit.StaticAddressID.Int32]]
+		d, err := depositFromRow(
+			row.Deposit, group.Address,
+			fsm.StateType(row.UpdateState.String),
+		)
+		if err != nil {
+			return err
+		}
+		group.Deposits = append(group.Deposits, d)
+	}
+
+	return nil
+}
+
 // ToDeposit converts an sql deposit row with joined static address metadata to
 // a deposit.
 func ToDeposit(row sqlc.AllDepositsRow, lastUpdate sqlc.DepositUpdate) (*Deposit,
 	error) {
+
+	if !row.StaticAddressID.Valid || row.StaticAddressID.Int32 <= 0 {
+		return nil, fmt.Errorf("deposit %x missing static address ID",
+			row.DepositID)
+	}
+
+	params, err := address.ParametersFromRow(sqlc.StaticAddress{
+		ID:               row.StaticAddressID.Int32,
+		ClientPubkey:     row.ClientPubkey,
+		ServerPubkey:     row.ServerPubkey,
+		Expiry:           row.Expiry.Int32,
+		Pkscript:         row.Pkscript,
+		ClientKeyFamily:  row.ClientKeyFamily.Int32,
+		ClientKeyIndex:   row.ClientKeyIndex.Int32,
+		ProtocolVersion:  row.ProtocolVersion.Int32,
+		InitiationHeight: row.InitiationHeight.Int32,
+		Label:            row.Label.String,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return depositFromRow(sqlc.Deposit{
+		DepositID:             row.DepositID,
+		TxHash:                row.TxHash,
+		OutIndex:              row.OutIndex,
+		Amount:                row.Amount,
+		ConfirmationHeight:    row.ConfirmationHeight,
+		TimeoutSweepPkScript:  row.TimeoutSweepPkScript,
+		ExpirySweepTxid:       row.ExpirySweepTxid,
+		FinalizedWithdrawalTx: row.FinalizedWithdrawalTx,
+		SwapHash:              row.SwapHash,
+		OnchainCost:           row.OnchainCost,
+		OnchainCostKnown:      row.OnchainCostKnown,
+	}, params, fsm.StateType(lastUpdate.UpdateState))
+}
+
+func depositFromRow(row sqlc.Deposit, params *address.AddressParameters,
+	state fsm.StateType) (*Deposit, error) {
 
 	id := ID{}
 	err := id.FromByteSlice(row.DepositID)
@@ -327,16 +494,10 @@ func ToDeposit(row sqlc.AllDepositsRow, lastUpdate sqlc.DepositUpdate) (*Deposit
 		swapHash = &hash
 	}
 
-	onchainCost := toOnchainCost(row.OnchainCost, row.OnchainCostKnown)
-	if !row.StaticAddressID.Valid || row.StaticAddressID.Int32 <= 0 {
-		return nil, fmt.Errorf("deposit %x missing static address ID",
-			row.DepositID)
-	}
-
-	deposit := &Deposit{
+	return &Deposit{
 		ID:          id,
-		OnchainCost: onchainCost,
-		state:       fsm.StateType(lastUpdate.UpdateState),
+		OnchainCost: toOnchainCost(row.OnchainCost, row.OnchainCostKnown),
+		state:       state,
 		OutPoint: wire.OutPoint{
 			Hash:  *txHash,
 			Index: uint32(row.OutIndex),
@@ -347,25 +508,8 @@ func ToDeposit(row sqlc.AllDepositsRow, lastUpdate sqlc.DepositUpdate) (*Deposit
 		ExpirySweepTxid:       expirySweepTxid,
 		SwapHash:              swapHash,
 		FinalizedWithdrawalTx: finalizedWithdrawalTx,
-	}
-
-	deposit.AddressParams, err = address.ParametersFromRow(sqlc.StaticAddress{
-		ID:               row.StaticAddressID.Int32,
-		ClientPubkey:     row.ClientPubkey,
-		ServerPubkey:     row.ServerPubkey,
-		Expiry:           row.Expiry.Int32,
-		Pkscript:         row.Pkscript,
-		ClientKeyFamily:  row.ClientKeyFamily.Int32,
-		ClientKeyIndex:   row.ClientKeyIndex.Int32,
-		ProtocolVersion:  row.ProtocolVersion.Int32,
-		InitiationHeight: row.InitiationHeight.Int32,
-		Label:            row.Label.String,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return deposit, nil
+		AddressParams:         params,
+	}, nil
 }
 
 // toOnchainCost converts the stored on-chain cost of a deposit.

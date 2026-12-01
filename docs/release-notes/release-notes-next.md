@@ -2,6 +2,11 @@
 
 #### New Features
 
+* `loop static listaddresses` lists saved addresses, including unfunded
+  addresses, with their labels, wallet key locators and expiry. Repeat
+  `--label` to match any exact label. Add `--include-deposits` to list each
+  address's visible deposits and `--filter` to select a deposit state.
+
 * `SuggestSwaps` (`loop suggestswaps`) now works as a dry run for easy
   autoloop. When easy autoloop is enabled it returns the Loop Out that easy
   autoloop would make next, or sets the new `easy_autoloop_reason` field to the
@@ -40,6 +45,9 @@
   such as a `--minamt` above the server's maximum.
 
 #### Bug Fixes
+
+* `loop static listdeposits` now reports an error for unrecognized deposit
+  states, including `--filter failed`, which previously listed every state.
 
 * Fix a deadlock in the static address loop-in, withdrawal and open channel
   managers. If the caller of a request stopped waiting before the manager

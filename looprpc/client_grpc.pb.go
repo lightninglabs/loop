@@ -154,6 +154,11 @@ type SwapClientClient interface {
 	//StaticOpenChannel opens a channel funded by selected static address
 	//deposits.
 	StaticOpenChannel(ctx context.Context, in *StaticOpenChannelRequest, opts ...grpc.CallOption) (*StaticOpenChannelResponse, error)
+	// loop: `static listaddresses`
+	//ListStaticAddresses lists saved static addresses, including addresses that
+	//have never received a deposit. Each page reads a fresh database snapshot
+	//and orders addresses by ID.
+	ListStaticAddresses(ctx context.Context, in *ListStaticAddressesRequest, opts ...grpc.CallOption) (*ListStaticAddressesResponse, error)
 }
 
 type swapClientClient struct {
@@ -493,6 +498,15 @@ func (c *swapClientClient) StaticOpenChannel(ctx context.Context, in *StaticOpen
 	return out, nil
 }
 
+func (c *swapClientClient) ListStaticAddresses(ctx context.Context, in *ListStaticAddressesRequest, opts ...grpc.CallOption) (*ListStaticAddressesResponse, error) {
+	out := new(ListStaticAddressesResponse)
+	err := c.cc.Invoke(ctx, "/looprpc.SwapClient/ListStaticAddresses", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SwapClientServer is the server API for SwapClient service.
 // All implementations must embed UnimplementedSwapClientServer
 // for forward compatibility
@@ -633,6 +647,11 @@ type SwapClientServer interface {
 	//StaticOpenChannel opens a channel funded by selected static address
 	//deposits.
 	StaticOpenChannel(context.Context, *StaticOpenChannelRequest) (*StaticOpenChannelResponse, error)
+	// loop: `static listaddresses`
+	//ListStaticAddresses lists saved static addresses, including addresses that
+	//have never received a deposit. Each page reads a fresh database snapshot
+	//and orders addresses by ID.
+	ListStaticAddresses(context.Context, *ListStaticAddressesRequest) (*ListStaticAddressesResponse, error)
 	mustEmbedUnimplementedSwapClientServer()
 }
 
@@ -741,6 +760,9 @@ func (UnimplementedSwapClientServer) StaticAddressLoopIn(context.Context, *Stati
 }
 func (UnimplementedSwapClientServer) StaticOpenChannel(context.Context, *StaticOpenChannelRequest) (*StaticOpenChannelResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method StaticOpenChannel not implemented")
+}
+func (UnimplementedSwapClientServer) ListStaticAddresses(context.Context, *ListStaticAddressesRequest) (*ListStaticAddressesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListStaticAddresses not implemented")
 }
 func (UnimplementedSwapClientServer) mustEmbedUnimplementedSwapClientServer() {}
 
@@ -1370,6 +1392,24 @@ func _SwapClient_StaticOpenChannel_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SwapClient_ListStaticAddresses_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListStaticAddressesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SwapClientServer).ListStaticAddresses(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/looprpc.SwapClient/ListStaticAddresses",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SwapClientServer).ListStaticAddresses(ctx, req.(*ListStaticAddressesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SwapClient_ServiceDesc is the grpc.ServiceDesc for SwapClient service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1508,6 +1548,10 @@ var SwapClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StaticOpenChannel",
 			Handler:    _SwapClient_StaticOpenChannel_Handler,
+		},
+		{
+			MethodName: "ListStaticAddresses",
+			Handler:    _SwapClient_ListStaticAddresses_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,7 @@ const (
 	staticAddressConfTargetFlagName  = "conf_target"
 	staticAddressSatPerVbyteFlagName = "sat_per_vbyte"
 	staticAddressUtxoFlagName        = "utxo"
+	includeDepositsFlagName          = "include-deposits"
 )
 
 func init() {
@@ -44,6 +47,7 @@ var staticAddressCommands = &cli.Command{
 		depositStaticAddressCommand,
 		updateStaticAddressLabelCommand,
 		listUnspentCommand,
+		listAddressesCommand,
 		listDepositsCommand,
 		listWithdrawalsCommand,
 		listStaticAddressSwapsCommand,
@@ -154,7 +158,7 @@ var (
 	}
 
 	staticAddressFundingLabelFlag = &cli.StringFlag{
-		Name:  "label",
+		Name:  labelFlag.Name,
 		Usage: "(optional) a label for the funding transaction",
 	}
 )
@@ -543,28 +547,74 @@ func withdraw(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
+var depositStateFilterFlag = &cli.StringFlag{
+	Name: "filter",
+	Usage: "specify a filter to only display deposits in " +
+		"the specified state. Leaving out the filter " +
+		"returns all deposits.\nThe state can be one " +
+		"of the following: \n" +
+		"deposited\nwithdrawing\nwithdrawn\n" +
+		"looping_in\nlooped_in\n" +
+		"opening_channel\nchannel_published\n" +
+		"publish_expired_deposit\n" +
+		"sweep_htlc_timeout\nhtlc_timeout_swept\n" +
+		"wait_for_expiry_sweep\nexpired",
+}
+
 var listDepositsCommand = &cli.Command{
 	Name: "listdeposits",
 	Usage: "Displays static address deposits. A filter can be applied to " +
 		"only show deposits in a specific state.",
-	Description: `
-	`,
-	Flags: []cli.Flag{
-		&cli.StringFlag{
-			Name: "filter",
-			Usage: "specify a filter to only display deposits in " +
-				"the specified state. Leaving out the filter " +
-				"returns all deposits.\nThe state can be one " +
-				"of the following: \n" +
-				"deposited\nwithdrawing\nwithdrawn\n" +
-				"looping_in\nlooped_in\n" +
-				"opening_channel\nchannel_published\n" +
-				"publish_expired_deposit\n" +
-				"sweep_htlc_timeout\nhtlc_timeout_swept\n" +
-				"wait_for_expiry_sweep\nexpired\nfailed\n.",
-		},
-	},
+	Flags:  []cli.Flag{depositStateFilterFlag},
 	Action: listDeposits,
+}
+
+// depositStateFilter translates CLI state names into their RPC equivalents.
+func depositStateFilter(cmd *cli.Command) (looprpc.DepositState, error) {
+	filter := cmd.String(depositStateFilterFlag.Name)
+	switch filter {
+	case "":
+		return looprpc.DepositState_UNKNOWN_STATE, nil
+
+	case "deposited":
+		return looprpc.DepositState_DEPOSITED, nil
+
+	case "withdrawing":
+		return looprpc.DepositState_WITHDRAWING, nil
+
+	case "withdrawn":
+		return looprpc.DepositState_WITHDRAWN, nil
+
+	case "looping_in":
+		return looprpc.DepositState_LOOPING_IN, nil
+
+	case "looped_in":
+		return looprpc.DepositState_LOOPED_IN, nil
+
+	case "opening_channel":
+		return looprpc.DepositState_OPENING_CHANNEL, nil
+
+	case "channel_published":
+		return looprpc.DepositState_CHANNEL_PUBLISHED, nil
+
+	case "publish_expired_deposit":
+		return looprpc.DepositState_PUBLISH_EXPIRED, nil
+
+	case "sweep_htlc_timeout":
+		return looprpc.DepositState_SWEEP_HTLC_TIMEOUT, nil
+
+	case "htlc_timeout_swept":
+		return looprpc.DepositState_HTLC_TIMEOUT_SWEPT, nil
+
+	case "wait_for_expiry_sweep":
+		return looprpc.DepositState_WAIT_FOR_EXPIRY_SWEEP, nil
+
+	case "expired":
+		return looprpc.DepositState_EXPIRED, nil
+
+	default:
+		return 0, fmt.Errorf("unknown deposit state %q", filter)
+	}
 }
 
 func listDeposits(ctx context.Context, cmd *cli.Command) error {
@@ -572,56 +622,16 @@ func listDeposits(ctx context.Context, cmd *cli.Command) error {
 		return showCommandHelp(ctx, cmd)
 	}
 
+	filterState, err := depositStateFilter(cmd)
+	if err != nil {
+		return err
+	}
+
 	client, cleanup, err := getClient(cmd)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-
-	var filterState looprpc.DepositState
-	switch cmd.String("filter") {
-	case "":
-		// If no filter is specified, we'll default to showing all.
-
-	case "deposited":
-		filterState = looprpc.DepositState_DEPOSITED
-
-	case "withdrawing":
-		filterState = looprpc.DepositState_WITHDRAWING
-
-	case "withdrawn":
-		filterState = looprpc.DepositState_WITHDRAWN
-
-	case "looping_in":
-		filterState = looprpc.DepositState_LOOPING_IN
-
-	case "looped_in":
-		filterState = looprpc.DepositState_LOOPED_IN
-
-	case "opening_channel":
-		filterState = looprpc.DepositState_OPENING_CHANNEL
-
-	case "channel_published":
-		filterState = looprpc.DepositState_CHANNEL_PUBLISHED
-
-	case "publish_expired_deposit":
-		filterState = looprpc.DepositState_PUBLISH_EXPIRED
-
-	case "sweep_htlc_timeout":
-		filterState = looprpc.DepositState_SWEEP_HTLC_TIMEOUT
-
-	case "htlc_timeout_swept":
-		filterState = looprpc.DepositState_HTLC_TIMEOUT_SWEPT
-
-	case "wait_for_expiry_sweep":
-		filterState = looprpc.DepositState_WAIT_FOR_EXPIRY_SWEEP
-
-	case "expired":
-		filterState = looprpc.DepositState_EXPIRED
-
-	default:
-		filterState = looprpc.DepositState_UNKNOWN_STATE
-	}
 
 	resp, err := client.ListStaticAddressDeposits(
 		ctx, &looprpc.ListStaticAddressDepositsRequest{
@@ -635,6 +645,99 @@ func listDeposits(ctx context.Context, cmd *cli.Command) error {
 	printRespJSON(resp)
 
 	return nil
+}
+
+var listAddressesCommand = &cli.Command{
+	Name:  "listaddresses",
+	Usage: "List all saved static addresses, including unfunded addresses.",
+
+	DisableSliceFlagSeparator: true,
+	Flags: []cli.Flag{
+		&cli.StringSliceFlag{
+			Name: labelFlag.Name,
+			Usage: "match an exact, case-sensitive address label. " +
+				"Repeat to match any label. Commas are literal " +
+				"and an empty label matches unlabeled addresses",
+		},
+		&cli.BoolFlag{
+			Name: includeDepositsFlagName,
+			Usage: "include visible deposits for each address, " +
+				"optionally limited by --filter. Addresses with " +
+				"no matching deposits are included",
+		},
+		depositStateFilterFlag,
+	},
+	Action: listAddresses,
+}
+
+func listAddresses(ctx context.Context, cmd *cli.Command) error {
+	if cmd.NArg() > 0 {
+		return showCommandHelp(ctx, cmd)
+	}
+
+	includeDeposits := cmd.Bool(includeDepositsFlagName)
+	if cmd.IsSet(depositStateFilterFlag.Name) && !includeDeposits {
+		return errors.New("--filter requires --include-deposits")
+	}
+	state, err := depositStateFilter(cmd)
+	if err != nil {
+		return err
+	}
+
+	client, cleanup, err := getClient(cmd)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	req := &looprpc.ListStaticAddressesRequest{
+		Labels:          cmd.StringSlice(labelFlag.Name),
+		IncludeDeposits: includeDeposits,
+		StateFilter:     state,
+	}
+	var addresses []*looprpc.StaticAddressInfo
+	for {
+		page, err := client.ListStaticAddresses(ctx, req)
+		if err != nil {
+			return err
+		}
+		addresses = append(addresses, page.Addresses...)
+		if page.NextAfterId == 0 {
+			break
+		}
+		if page.NextAfterId <= req.AfterId {
+			return fmt.Errorf("invalid next address ID %d after %d",
+				page.NextAfterId, req.AfterId)
+		}
+		req.AfterId = page.NextAfterId
+	}
+
+	return printStaticAddresses(addresses, includeDeposits)
+}
+
+func printStaticAddresses(addresses []*looprpc.StaticAddressInfo,
+	includeDeposits bool) error {
+
+	// Keep the RPC JSON representation of enums, amounts and zero-valued
+	// metadata. Only emit the deposits field when its contents were queried.
+	encodeAddress := func(addr *looprpc.StaticAddressInfo) ([]byte, error) {
+		raw, err := lnrpc.ProtoJSONMarshalOpts.Marshal(addr)
+		if err != nil || includeDeposits {
+			return raw, err
+		}
+		var fields map[string]jsontext.Value
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, err
+		}
+		delete(fields, "deposits")
+		return json.Marshal(fields, json.Deterministic(true))
+	}
+	output := struct {
+		Addresses []*looprpc.StaticAddressInfo `json:"addresses"`
+	}{Addresses: addresses}
+	encoder := jsontext.NewEncoder(os.Stdout, jsontext.WithIndent("    "))
+	return json.MarshalEncode(encoder, output,
+		json.WithMarshalers(json.MarshalFunc(encodeAddress)))
 }
 
 var listWithdrawalsCommand = &cli.Command{

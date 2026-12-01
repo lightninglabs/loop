@@ -2,6 +2,7 @@ package loopd
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/btcsuite/btcd/btcec/v2"
@@ -11,6 +12,7 @@ import (
 	"github.com/btcsuite/btclog/v2"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightningnetwork/lnd/input"
+	"github.com/lightningnetwork/lnd/keychain"
 	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lntypes"
 	"github.com/lightningnetwork/lnd/lnwallet"
@@ -21,12 +23,14 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lightninglabs/loop"
+	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightninglabs/loop/staticaddr/address"
 	"github.com/lightninglabs/loop/staticaddr/deposit"
 	"github.com/lightninglabs/loop/staticaddr/loopin"
 	"github.com/lightninglabs/loop/staticaddr/script"
 	"github.com/lightninglabs/loop/staticaddr/withdraw"
+	"github.com/lightninglabs/loop/swap"
 	mock_lnd "github.com/lightninglabs/loop/test"
 )
 
@@ -59,6 +63,8 @@ func (q *staticAddrTestLoopInQuoter) LoopInQuote(_ context.Context,
 }
 
 type staticAddrDepositStore struct {
+	deposit.Store
+
 	allDeposits []*deposit.Deposit
 	byOutpoint  map[string]*deposit.Deposit
 }
@@ -192,11 +198,17 @@ func newTestStaticAddressContext(t *testing.T, expiry uint32) (*address.Manager,
 	*mock_lnd.LndMockServices) {
 
 	t.Helper()
+	return newTestStaticAddressContextWithStore(t, expiry, &mockAddressStore{})
+}
 
+func newTestStaticAddressContextWithStore(t *testing.T, expiry uint32,
+	addrStore address.Store) (*address.Manager, *mock_lnd.LndMockServices) {
+
+	t.Helper()
 	mock := mock_lnd.NewMockLnd()
-	// The mock derives keys from one counter across families. Keep the root
-	// distinct from the receive keys at indexes zero and one used below.
-	_, client := mock_lnd.CreateKey(100)
+	// Seed the first legacy key so the manager can reconcile the mock
+	// wallet counter before it issues receive and change addresses.
+	_, client := mock_lnd.CreateKey(0)
 	_, server := mock_lnd.CreateKey(2)
 	staticAddress, err := script.NewStaticAddress(
 		input.MuSig2Version100RC2, int64(expiry), client, server,
@@ -205,14 +217,14 @@ func newTestStaticAddressContext(t *testing.T, expiry uint32) (*address.Manager,
 	pkScript, err := staticAddress.StaticAddressScript()
 	require.NoError(t, err)
 
-	addrStore := &mockAddressStore{
-		params: []*script.Parameters{{
-			ClientPubkey: client,
-			ServerPubkey: server,
-			Expiry:       expiry,
-			PkScript:     pkScript,
-		}},
-	}
+	err = addrStore.CreateStaticAddress(t.Context(), &script.Parameters{
+		ClientPubkey: client, ServerPubkey: server, Expiry: expiry,
+		PkScript: pkScript,
+		KeyLocator: keychain.KeyLocator{
+			Family: keychain.KeyFamily(swap.StaticSingleAddressKeyFamily),
+		},
+	})
+	require.NoError(t, err)
 
 	addrMgr, err := address.NewManager(&address.ManagerConfig{
 		Store:         addrStore,
@@ -398,6 +410,188 @@ func TestListStaticAddressDepositsIncludesLabels(t *testing.T) {
 	for _, d := range resp.FilteredDeposits {
 		require.Equal(t, "treasury", d.AddressLabel)
 		require.Empty(t, d.FundingTxLabel)
+	}
+}
+
+func TestListStaticAddresses(t *testing.T) {
+	t.Parallel()
+	setLogger(btclog.Disabled)
+
+	ctx := t.Context()
+	db := loopdb.NewTestDB(t)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	addrMgr, lnd := newTestStaticAddressContextWithStore(
+		t, 10, address.NewSqlStore(db.BaseDB),
+	)
+	newAddress := func(label string) *address.AddressParameters {
+		t.Helper()
+		params, err := addrMgr.NewReceiveAddress(ctx, label)
+		require.NoError(t, err)
+		return params
+	}
+	funded := newAddress("old label")
+	unfunded := newAddress("treasury")
+	combined := newAddress("treasury, ops")
+	ops := newAddress("ops")
+	mixedCase := newAddress("Treasury")
+	change, err := addrMgr.NewChangeAddress(
+		ctx, [][]byte{mixedCase.PkScript},
+	)
+	require.NoError(t, err)
+	err = addrMgr.UpdateStaticAddressLabel(ctx, funded.PkScript, "treasury")
+	require.NoError(t, err)
+
+	first := &deposit.Deposit{Index: 1, AddressParams: funded}
+	second := &deposit.Deposit{Index: 2, AddressParams: funded}
+	third := &deposit.Deposit{Index: 3, AddressParams: ops}
+	other := &deposit.Deposit{Hash: chainhash.Hash{1}, AddressParams: combined}
+	first.SetState(deposit.Deposited)
+	second.SetState(deposit.Deposited)
+	third.SetState(deposit.Withdrawn)
+	other.SetState(deposit.Deposited)
+
+	store := deposit.NewSqlStore(db.BaseDB)
+	for _, d := range []*deposit.Deposit{first, second, third, other} {
+		d.ID, err = deposit.GetRandomDepositID()
+		require.NoError(t, err)
+		d.TimeOutSweepPkScript = funded.PkScript
+		require.NoError(t, store.CreateDeposit(ctx, d))
+	}
+	// Only the latest state is visible after the second deposit is spent.
+	second.SetState(deposit.Withdrawn)
+	second.Lock()
+	err = store.UpdateDeposit(ctx, second)
+	second.Unlock()
+	require.NoError(t, err)
+
+	wallet := &txLookupCountingWalletKit{WalletKitClient: lnd.WalletKit}
+	lndServices := lnd.LndServices
+	lndServices.WalletKit = wallet
+	server := &swapClientServer{
+		network:              lndclient.NetworkTestnet,
+		staticAddressManager: addrMgr,
+		depositManager:       deposit.NewManager(&deposit.ManagerConfig{Store: store}),
+		lnd:                  &lndServices,
+	}
+	search := func(state looprpc.DepositState,
+		labels ...string) []*looprpc.StaticAddressInfo {
+
+		t.Helper()
+		wallet.lookups = 0
+		resp, err := server.ListStaticAddresses(
+			ctx, &looprpc.ListStaticAddressesRequest{
+				Labels:          labels,
+				StateFilter:     state,
+				IncludeDeposits: true,
+			},
+		)
+		require.NoError(t, err)
+		return resp.Addresses
+	}
+	addrString := func(params *address.AddressParameters) string {
+		t.Helper()
+		addr, err := address.GetTaprootAddressFromScript(
+			params.PkScript, lnd.ChainParams,
+		)
+		require.NoError(t, err)
+		return addr.String()
+	}
+
+	groups := search(looprpc.DepositState_UNKNOWN_STATE, "treasury", "ops", "ops")
+	require.Len(t, groups, 3)
+	require.Equal(t, addrString(funded), groups[0].StaticAddress)
+	require.Equal(t, "treasury", groups[0].AddressLabel)
+	require.Len(t, groups[0].Deposits, 2)
+	require.Equal(t, first.OutPoint.String(), groups[0].Deposits[0].Outpoint)
+	require.Equal(t, second.OutPoint.String(), groups[0].Deposits[1].Outpoint)
+	require.Equal(t, "treasury", groups[0].Deposits[0].AddressLabel)
+	require.Equal(t, addrString(unfunded), groups[1].StaticAddress)
+	require.Empty(t, groups[1].Deposits)
+	require.Equal(t, addrString(ops), groups[2].StaticAddress)
+	require.Len(t, groups[2].Deposits, 1)
+	require.Equal(t, third.OutPoint.String(), groups[2].Deposits[0].Outpoint)
+	require.Equal(t, 1, wallet.lookups)
+
+	// Paging by address must leave the complete deposit group intact,
+	// including when an address has more deposits than the page size.
+	pageReq := &looprpc.ListStaticAddressesRequest{
+		Labels:          []string{"treasury", "ops"},
+		IncludeDeposits: true,
+		PageSize:        1,
+	}
+	for i, want := range groups {
+		page, err := server.ListStaticAddresses(ctx, pageReq)
+		require.NoError(t, err)
+		require.Len(t, page.Addresses, 1)
+		require.True(t, proto.Equal(want, page.Addresses[0]))
+		if i == len(groups)-1 {
+			require.Zero(t, page.NextAfterId)
+		} else {
+			require.Greater(t, page.NextAfterId, pageReq.AfterId)
+		}
+		pageReq.AfterId = page.NextAfterId
+	}
+
+	groups = search(looprpc.DepositState_DEPOSITED, "treasury", "ops")
+	require.Len(t, groups, 3)
+	require.Len(t, groups[0].Deposits, 1)
+	require.Equal(t, first.OutPoint.String(), groups[0].Deposits[0].Outpoint)
+	require.Empty(t, groups[1].Deposits)
+	require.Empty(t, groups[2].Deposits)
+
+	groups = search(looprpc.DepositState_UNKNOWN_STATE, "treasury, ops")
+	require.Len(t, groups, 1)
+	require.Equal(t, addrString(combined), groups[0].StaticAddress)
+
+	require.Empty(t, search(looprpc.DepositState_UNKNOWN_STATE, "old label"))
+	require.Zero(t, wallet.lookups)
+	require.Len(t, search(looprpc.DepositState_UNKNOWN_STATE, ""), 1)
+	require.Zero(t, wallet.lookups)
+
+	// The default lists all saved addresses, even without an lnd connection.
+	server.lnd = nil
+	all, err := server.ListStaticAddresses(
+		ctx, &looprpc.ListStaticAddressesRequest{},
+	)
+	require.NoError(t, err)
+	require.Len(t, all.Addresses, 7)
+	require.Zero(t, all.NextAfterId)
+	for _, addr := range all.Addresses {
+		require.Empty(t, addr.Deposits)
+	}
+	require.Equal(t, looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_LEGACY,
+		all.Addresses[0].Type)
+	receive := all.Addresses[1]
+	require.Equal(t, addrString(funded), receive.StaticAddress)
+	require.Equal(t, looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_RECEIVE,
+		receive.Type)
+	require.EqualValues(t, funded.KeyLocator.Family, receive.KeyFamily)
+	require.Equal(t, funded.KeyLocator.Index, receive.KeyIndex)
+	require.Equal(t, funded.Expiry, receive.Expiry)
+	require.Equal(t, funded.InitiationHeight, receive.InitiationHeight)
+	require.EqualValues(t, funded.ProtocolVersion, receive.ProtocolVersion)
+	require.Equal(t, addrString(change), all.Addresses[6].StaticAddress)
+	require.Equal(t, looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_CHANGE,
+		all.Addresses[6].Type)
+
+	lastPage, err := server.ListStaticAddresses(
+		ctx, &looprpc.ListStaticAddressesRequest{
+			AfterId:  math.MaxInt32,
+			PageSize: maxStaticAddressPageSize,
+		},
+	)
+	require.NoError(t, err)
+	require.Empty(t, lastPage.Addresses)
+	require.Zero(t, lastPage.NextAfterId)
+
+	for _, req := range []*looprpc.ListStaticAddressesRequest{
+		{AfterId: math.MaxInt32 + 1}, {AfterId: math.MaxUint32},
+		{PageSize: maxStaticAddressPageSize + 1}, {PageSize: math.MaxUint32},
+		{StateFilter: looprpc.DepositState_DEPOSITED},
+		{StateFilter: 100, IncludeDeposits: true},
+	} {
+		_, err := server.ListStaticAddresses(ctx, req)
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
 	}
 }
 

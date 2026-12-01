@@ -61,6 +61,9 @@ const (
 	minConfTarget = 2
 
 	defaultLoopdInitiator = "loopd"
+
+	defaultStaticAddressPageSize = 100
+	maxStaticAddressPageSize     = 1000
 )
 
 var (
@@ -144,6 +147,12 @@ type staticAddressDepositManager interface {
 	// GetVisibleDeposits returns deposits that should be shown in normal
 	// user-facing views.
 	GetVisibleDeposits(context.Context) ([]*deposit.Deposit, error)
+
+	// GetVisibleAddressDeposits pages through saved addresses and optionally
+	// includes their visible deposits.
+	GetVisibleAddressDeposits(ctx context.Context, labels []string, afterID,
+		limit int32, includeDeposits bool) ([]deposit.AddressDeposits,
+		int32, error)
 
 	// GetAllDeposits returns all known deposit records, including historical
 	// records that are no longer user-visible.
@@ -2134,13 +2143,7 @@ func (s *swapClientServer) ListStaticAddressDeposits(ctx context.Context,
 		}
 	} else {
 		f := func(d *deposit.Deposit) bool {
-			if req.StateFilter == looprpc.DepositState_UNKNOWN_STATE {
-				// Per default, we return deposits in all
-				// states.
-				return true
-			}
-
-			return d.IsInState(toServerState(req.StateFilter))
+			return matchesDepositState(d, req.StateFilter)
 		}
 		filteredDeposits, err = s.filterDeposits(allDeposits, f)
 		if err != nil {
@@ -2148,18 +2151,129 @@ func (s *swapClientServer) ListStaticAddressDeposits(ctx context.Context,
 		}
 	}
 
-	// Calculate the blocks until expiry for each deposit.
-	err = s.populateBlocksUntilExpiry(ctx, allDeposits, filteredDeposits)
-	if err != nil {
-		infof("Failed to populate blocks until expiry: %v", err)
-	}
-	if !req.SkipFundingTxLabels {
-		s.populateFundingTxLabels(ctx, filteredDeposits)
-	}
+	s.populateDepositDetails(
+		ctx, allDeposits, filteredDeposits, req.SkipFundingTxLabels,
+	)
 
 	return &looprpc.ListStaticAddressDepositsResponse{
 		FilteredDeposits: filteredDeposits,
 	}, nil
+}
+
+// ListStaticAddresses returns saved static addresses, optionally including
+// their visible deposits. The state filter applies within each address group.
+func (s *swapClientServer) ListStaticAddresses(ctx context.Context,
+	req *looprpc.ListStaticAddressesRequest) (
+	*looprpc.ListStaticAddressesResponse, error) {
+
+	if req.AfterId > math.MaxInt32 {
+		return nil, status.Errorf(codes.InvalidArgument,
+			"after_id must be at most %d", math.MaxInt32)
+	}
+	if req.PageSize > maxStaticAddressPageSize {
+		return nil, status.Errorf(codes.InvalidArgument,
+			"page_size must be between 0 and %d",
+			maxStaticAddressPageSize)
+	}
+	if req.StateFilter != looprpc.DepositState_UNKNOWN_STATE {
+		if !req.IncludeDeposits {
+			return nil, status.Error(codes.InvalidArgument,
+				"state_filter requires include_deposits")
+		}
+		if toServerState(req.StateFilter) == fsm.EmptyState {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"unknown deposit state %d", req.StateFilter)
+		}
+	}
+
+	pageSize := cmp.Or(req.PageSize, defaultStaticAddressPageSize)
+	groups, nextID, err := s.depositManager.GetVisibleAddressDeposits(
+		ctx, req.Labels, int32(req.AfterId), int32(pageSize),
+		req.IncludeDeposits,
+	)
+	if err != nil {
+		return nil, err
+	}
+	chainParams, err := s.network.ChainParams()
+	if err != nil {
+		return nil, err
+	}
+
+	resp := &looprpc.ListStaticAddressesResponse{NextAfterId: uint32(nextID)}
+	var matched []*deposit.Deposit
+	var deposits []*looprpc.Deposit
+	for _, group := range groups {
+		params := group.Address
+		addr, err := address.GetTaprootAddressFromScript(
+			params.PkScript, chainParams,
+		)
+		if err != nil {
+			return nil, err
+		}
+		family := params.KeyLocator.Family
+		result := &looprpc.StaticAddressInfo{
+			StaticAddress:    addr.String(),
+			AddressLabel:     params.Label,
+			Type:             rpcStaticAddressType(int32(family)),
+			KeyFamily:        uint32(family),
+			KeyIndex:         params.KeyLocator.Index,
+			Expiry:           params.Expiry,
+			InitiationHeight: params.InitiationHeight,
+			ProtocolVersion:  uint32(params.ProtocolVersion),
+		}
+		for _, d := range group.Deposits {
+			if !matchesDepositState(d, req.StateFilter) {
+				continue
+			}
+			rpcDeposit := rpcDepositForAddress(
+				d, result.StaticAddress, result.AddressLabel,
+			)
+			result.Deposits = append(result.Deposits, rpcDeposit)
+			matched = append(matched, d)
+			deposits = append(deposits, rpcDeposit)
+		}
+		resp.Addresses = append(resp.Addresses, result)
+	}
+	s.populateDepositDetails(ctx, matched, deposits, false)
+
+	return resp, nil
+}
+
+func rpcStaticAddressType(keyFamily int32) looprpc.StaticAddressType {
+	switch keyFamily {
+	case swap.StaticSingleAddressKeyFamily:
+		return looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_LEGACY
+
+	case swap.StaticMultiAddressKeyFamily:
+		return looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_RECEIVE
+
+	case swap.StaticAddressChangeKeyFamily:
+		return looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_CHANGE
+
+	default:
+		return looprpc.StaticAddressType_STATIC_ADDRESS_TYPE_UNKNOWN
+	}
+}
+
+func matchesDepositState(d *deposit.Deposit, state looprpc.DepositState) bool {
+	return state == looprpc.DepositState_UNKNOWN_STATE ||
+		d.IsInState(toServerState(state))
+}
+
+// populateDepositDetails adds best-effort chain height and wallet metadata.
+func (s *swapClientServer) populateDepositDetails(ctx context.Context,
+	source []*deposit.Deposit, deposits []*looprpc.Deposit,
+	skipFundingTxLabels bool) {
+
+	if len(deposits) == 0 {
+		return
+	}
+	if err := s.populateBlocksUntilExpiry(ctx, source, deposits); err != nil {
+		infof("Failed to populate blocks until expiry: %v", err)
+	}
+	if !skipFundingTxLabels {
+		s.populateFundingTxLabels(ctx, deposits)
+	}
 }
 
 // ListStaticAddressWithdrawals returns a list of all finalized withdrawal
@@ -2718,11 +2832,7 @@ func (s *swapClientServer) rpcStaticAddressLoopInResponse(ctx context.Context,
 		return nil, err
 	}
 
-	err = s.populateBlocksUntilExpiry(ctx, loopIn.Deposits, usedDeposits)
-	if err != nil {
-		infof("Failed to populate blocks until expiry: %v", err)
-	}
-	s.populateFundingTxLabels(ctx, usedDeposits)
+	s.populateDepositDetails(ctx, loopIn.Deposits, usedDeposits, false)
 
 	// Determine the actual swap amount and change based on the selected
 	// amount and the total value of the selected deposits.
@@ -2881,18 +2991,6 @@ func (s *swapClientServer) rpcDeposit(d *deposit.Deposit) (
 			"deposit %v", d.OutPoint)
 	}
 
-	d.Lock()
-	depositSwapHash := d.SwapHash
-	d.Unlock()
-
-	swapHash := make([]byte, 0, len(lntypes.Hash{}))
-	if depositSwapHash != nil {
-		swapHash = depositSwapHash[:]
-	}
-
-	deposit := toClientWithdrawalDeposit(d)
-	deposit.SwapHash = swapHash
-
 	chainParams, err := s.network.ChainParams()
 	if err != nil {
 		return nil, err
@@ -2904,22 +3002,36 @@ func (s *swapClientServer) rpcDeposit(d *deposit.Deposit) (
 	if err != nil {
 		return nil, err
 	}
-	deposit.StaticAddress = staticAddress.String()
 
 	// Deposits read from the database carry the current label, but active
 	// deposits held in memory keep the label from when they were loaded.
 	// Prefer the address manager's copy, which relabeling updates.
-	deposit.AddressLabel = d.AddressParams.Label
+	label := d.AddressParams.Label
 	if s.staticAddressManager != nil {
 		params := s.staticAddressManager.GetParameters(
 			d.AddressParams.PkScript,
 		)
 		if params != nil {
-			deposit.AddressLabel = params.Label
+			label = params.Label
 		}
 	}
 
-	return deposit, nil
+	return rpcDepositForAddress(d, staticAddress.String(), label), nil
+}
+
+func rpcDepositForAddress(d *deposit.Deposit, addr,
+	label string) *looprpc.Deposit {
+
+	rpcDeposit := toClientWithdrawalDeposit(d)
+	d.Lock()
+	if d.SwapHash != nil {
+		rpcDeposit.SwapHash = d.SwapHash[:]
+	}
+	d.Unlock()
+
+	rpcDeposit.StaticAddress = addr
+	rpcDeposit.AddressLabel = label
+	return rpcDeposit
 }
 
 // populateFundingTxLabels sets the lnd wallet label of each deposit's funding
