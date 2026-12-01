@@ -869,6 +869,19 @@ func (m *Manager) planEasyAutoloopSwap(ctx context.Context,
 		return noSwap(ReasonBelowMinimum, nil)
 	}
 
+	// If no fee is set, override our current parameters in order to use the
+	// default percent limit of easy-autoloop.
+	easyParams := params
+
+	feePPM := uint64(defaultFeePPM)
+	feeLimit, ok := easyParams.FeeLimit.(*FeePortion)
+	if ok && feeLimit.PartsPerMillion != 0 {
+		feePPM = feeLimit.PartsPerMillion
+	}
+	easyParams.FeeLimit = &FeePortion{
+		PartsPerMillion: feePPM,
+	}
+
 	log.Debugf("easy autoloop: local_total=%v, target=%v, "+
 		"attempting to loop out %v", localTotal,
 		params.EasyAutoloopTarget, amount)
@@ -898,21 +911,46 @@ func (m *Manager) planEasyAutoloopSwap(ctx context.Context,
 		return nil, err
 	}
 
-	// If no fee is set, override our current parameters in order to use the
-	// default percent limit of easy-autoloop.
-	easyParams := params
+	// The budget check above only tells us that some budget is left. Cap
+	// the swap amount to what is left of the budget, the way that we clamp
+	// it to the maximum and to what the channel can send. We cap the
+	// amount that the channel sends, so that the budget is the reason that
+	// we report only when it limits that amount. The fee limit check that
+	// builds the swap makes sure that what the swap could cost is within
+	// the fee limit, a portion of the amount, so a swap whose fee limit
+	// fits into what is left fits too. Like that check, the cost leaves
+	// the large multiplier out of the miner fee, because we want to
+	// consider the average case and not the severe edge-case miner fees,
+	// which would keep a small budget from ever being used. A swap that
+	// meets such a miner fee can still take us over the budget, and while
+	// the swap is in flight, the budget holds the miner fee with the large
+	// multiplier.
+	available := max(params.AutoFeeBudget-summary.totalFees(), 0)
+	capped := ppmToSat(swapAmt, feePPM) > available
+	if capped {
+		// The fee limit rounds down, so this is the largest amount
+		// whose fee limit is at most what is left. It is below the
+		// swap amount, which has a larger fee limit.
+		swapAmt = btcutil.Amount(
+			((uint64(available)+1)*FeeBase - 1) / feePPM,
+		)
 
-	switch feeLimit := easyParams.FeeLimit.(type) {
-	case *FeePortion:
-		if feeLimit.PartsPerMillion == 0 {
-			easyParams.FeeLimit = &FeePortion{
-				PartsPerMillion: defaultFeePPM,
-			}
-		}
-	default:
-		easyParams.FeeLimit = &FeePortion{
-			PartsPerMillion: defaultFeePPM,
-		}
+		log.Debugf("easy autoloop: swap amount capped to %v by the "+
+			"remaining autoloop fee budget %v", swapAmt, available)
+	}
+
+	// If what is left of the budget only covers a swap below the minimum,
+	// we wait until there is more budget. The channel and the amount
+	// that we want to loop out both hold at least the minimum, so only
+	// the cap can take the swap amount below it.
+	if swapAmt < restrictions.Minimum {
+		return noSwap(
+			ReasonBudgetInsufficient,
+			fmt.Errorf("remaining autoloop fee budget %v only "+
+				"covers a swap of %v, below the minimum swap "+
+				"size %v", available, swapAmt,
+				restrictions.Minimum),
+		)
 	}
 
 	// Set the swap outgoing channel to the chosen channel.
@@ -927,7 +965,21 @@ func (m *Manager) planEasyAutoloopSwap(ctx context.Context,
 	// A swap that is too expensive for our fee limit is a reason to wait,
 	// not a failure of the pass.
 	if reasonErr, ok := errors.AsType[*reasonError](err); ok {
-		return noSwap(reasonErr.reason, err)
+		reason := reasonErr.reason
+
+		// The fee limit of a capped swap is what is left of the budget,
+		// whatever the fee percentage. When the swap's fees do not fit
+		// into it, a larger fee percentage alone would not help, so we
+		// report the budget. Once there is more budget, the swap may
+		// still need a larger fee percentage.
+		switch reason {
+		case ReasonMinerFee, ReasonSwapFee, ReasonFeePPMInsufficient:
+			if capped {
+				reason = ReasonBudgetInsufficient
+			}
+		}
+
+		return noSwap(reason, err)
 	}
 
 	if err != nil {

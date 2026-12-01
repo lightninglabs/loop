@@ -44,6 +44,14 @@
   also stops with an error while they leave no size that the server allows,
   such as a `--minamt` above the server's maximum.
 
+* Easy autoloop for bitcoin now caps each Loop Out to the amount whose fee
+  limit fits into what is left of the autoloop fee budget, and waits while
+  that is below the minimum swap size. Before, it only checked that some
+  budget was left, so a single swap could go over the budget. The fee limit
+  leaves out the allowance for edge-case miner fees, so a swap that pays such
+  a miner fee can still go over the budget. While a swap is in flight, its
+  hold on the budget includes that allowance, as before.
+
 #### Bug Fixes
 
 * `loop static listdeposits` now reports an error for unrecognized deposit
