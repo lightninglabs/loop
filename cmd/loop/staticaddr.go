@@ -662,8 +662,9 @@ var listAddressesCommand = &cli.Command{
 		&cli.BoolFlag{
 			Name: includeDepositsFlagName,
 			Usage: "include visible deposits for each address, " +
-				"optionally limited by --filter. Addresses with " +
-				"no matching deposits are included",
+				"optionally limited by --filter. With --filter, " +
+				"addresses with no matching deposits are left " +
+				"out",
 		},
 		depositStateFilterFlag,
 	},

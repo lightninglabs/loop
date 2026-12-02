@@ -2786,7 +2786,8 @@ message ListStaticAddressesRequest {
     bool include_deposits = 2;
 
     // Limit nested deposits to this state. Requires include_deposits. An
-    // address still appears when none of its deposits match.
+    // address is left out when none of its deposits match, so a page can hold
+    // fewer addresses than page_size, or none, while next_after_id is set.
     DepositState state_filter = 3;
 
     // Resume after the address ID returned in the previous page's

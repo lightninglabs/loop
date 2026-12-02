@@ -2161,7 +2161,8 @@ func (s *swapClientServer) ListStaticAddressDeposits(ctx context.Context,
 }
 
 // ListStaticAddresses returns saved static addresses, optionally including
-// their visible deposits. The state filter applies within each address group.
+// their visible deposits. The state filter applies within each address group,
+// and an address without a deposit in that state is left out.
 func (s *swapClientServer) ListStaticAddresses(ctx context.Context,
 	req *looprpc.ListStaticAddressesRequest) (
 	*looprpc.ListStaticAddressesResponse, error) {
@@ -2232,6 +2233,14 @@ func (s *swapClientServer) ListStaticAddresses(ctx context.Context,
 			matched = append(matched, d)
 			deposits = append(deposits, rpcDeposit)
 		}
+
+		// A state filter asks for the addresses that hold a deposit in
+		// that state, so an address without one is left out.
+		filtered := req.StateFilter != looprpc.DepositState_UNKNOWN_STATE
+		if filtered && len(result.Deposits) == 0 {
+			continue
+		}
+
 		resp.Addresses = append(resp.Addresses, result)
 	}
 	s.populateDepositDetails(ctx, matched, deposits, false)

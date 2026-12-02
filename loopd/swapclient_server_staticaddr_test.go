@@ -532,12 +532,46 @@ func TestListStaticAddresses(t *testing.T) {
 		pageReq.AfterId = page.NextAfterId
 	}
 
+	// A state filter leaves out the addresses that have no deposit in that
+	// state: the unfunded address and the one whose deposit is in another
+	// state.
 	groups = search(looprpc.DepositState_DEPOSITED, "treasury", "ops")
-	require.Len(t, groups, 3)
+	require.Len(t, groups, 1)
+	require.Equal(t, addrString(funded), groups[0].StaticAddress)
 	require.Len(t, groups[0].Deposits, 1)
 	require.Equal(t, first.OutPoint.String(), groups[0].Deposits[0].Outpoint)
-	require.Empty(t, groups[1].Deposits)
-	require.Empty(t, groups[2].Deposits)
+
+	// No address has a deposit in this state.
+	require.Empty(t, search(
+		looprpc.DepositState_EXPIRED, "treasury", "ops",
+	))
+
+	// A page whose addresses are all left out is empty, but still points
+	// at the next page, so paging reaches every matching address.
+	pageReq = &looprpc.ListStaticAddressesRequest{
+		Labels:          []string{"treasury", "ops"},
+		IncludeDeposits: true,
+		StateFilter:     looprpc.DepositState_DEPOSITED,
+		PageSize:        1,
+	}
+	var paged []*looprpc.StaticAddressInfo
+	emptyPages := 0
+	for {
+		page, err := server.ListStaticAddresses(ctx, pageReq)
+		require.NoError(t, err)
+		if len(page.Addresses) == 0 && page.NextAfterId != 0 {
+			emptyPages++
+		}
+		paged = append(paged, page.Addresses...)
+		if page.NextAfterId == 0 {
+			break
+		}
+		require.Greater(t, page.NextAfterId, pageReq.AfterId)
+		pageReq.AfterId = page.NextAfterId
+	}
+	require.Len(t, paged, 1)
+	require.True(t, proto.Equal(groups[0], paged[0]))
+	require.Positive(t, emptyPages)
 
 	groups = search(looprpc.DepositState_UNKNOWN_STATE, "treasury, ops")
 	require.Len(t, groups, 1)
