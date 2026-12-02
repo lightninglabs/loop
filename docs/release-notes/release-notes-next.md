@@ -4,9 +4,39 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### New Features
 
+* Share asset deposit, reservation and CSV/CLTV HTLC contracts through
+  `swapkit`, with transfer, signing, proof and recovery helpers backed by
+  `github.com/lightninglabs/tap-sdk` v0.1.1 and Taproot Assets v0.8.9. New on-chain
+  asset swaps require tapd v0.8.9 or later. Shared helpers also authenticate
+  group issuance evidence and register issuance metadata before verification.
+
+* Add `swapkit.LoopInTimelocks` and `swapkit.LoopOutTimelocks`, which check
+  the ordering of deposit, reservation, HTLC and Lightning payment expiries
+  against the current tip before a swap flow pays, signs or reveals a preimage.
+
+* The asset Loop In fallback HTLC transaction built by `swapkit/tapsdk` no
+  longer fixes its fee when the swap is signed. It is now a zero-fee version 3
+  transaction with a pay-to-anchor output, so its publisher sets the fee at
+  broadcast time with a child transaction and submits both as one package.
+
+* Add `tapsdk.HTLCRequest` and `tapsdk.ValidateHTLCPackage`, which build and
+  validate that zero-fee pay-to-anchor HTLC transaction for either direction:
+  from a client deposit for asset Loop In, or from a server reservation for
+  asset Loop Out. The validator takes the fee the validating party needs for
+  its own later claim or refund and rejects an HTLC that can't pay it.
+
+* Add `tapsdk.ValidateCooperativeSpend`, the funder's check of a cooperative
+  spend of its deposit or reservation before it co-signs.
+
 #### Breaking Changes
 
 #### Bug Fixes
+
+* Harden the shared `swapkit` adapter against hostile peer input: bind a
+  recovery fallback to the authenticated deposit before co-signing, validate
+  malformed group and alt-leaf proofs before reuse, verify a caller-provided
+  asset witness before declaring it, recognize annex spends, and report a
+  reorg during outcome verification as retryable.
 
 #### Maintenance
 
