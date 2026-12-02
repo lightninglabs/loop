@@ -7638,7 +7638,8 @@ type ListStaticAddressesRequest struct {
 	// Include visible deposits and look up their funding transaction labels.
 	IncludeDeposits bool `protobuf:"varint,2,opt,name=include_deposits,json=includeDeposits,proto3" json:"include_deposits,omitempty"`
 	// Limit nested deposits to this state. Requires include_deposits. An
-	// address still appears when none of its deposits match.
+	// address is left out when none of its deposits match, so a page can hold
+	// fewer addresses than page_size, or none, while next_after_id is set.
 	StateFilter DepositState `protobuf:"varint,3,opt,name=state_filter,json=stateFilter,proto3,enum=looprpc.DepositState" json:"state_filter,omitempty"`
 	// Resume after the address ID returned in the previous page's
 	// next_after_id. The maximum address ID is 2147483647.
