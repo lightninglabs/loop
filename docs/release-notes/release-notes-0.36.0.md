@@ -1,9 +1,9 @@
 # Loop Client Release Notes
 
-- **Release date:** Pending
+- **Release date:** 2026-11-25
 - **Release page:** [v0.36.0-beta](https://github.com/lightninglabs/loop/releases/tag/v0.36.0-beta)
 - **Previous release:** [v0.35.4-beta](release-notes-0.35.4.md)
-- **Next release:** [Next release](release-notes-next.md)
+- **Next release:** [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### New Features
 
@@ -179,6 +179,10 @@
 
 #### Maintenance
 
+* Update the OpenTelemetry Go SDK from v1.45.0 to v1.47.0 in Loop and
+  `looprpc`.
+  [PR #1310](https://github.com/lightninglabs/loop/pull/1310)
+
 * The regtest guide documents how to refresh the Loop server image and
   configure Bitcoin RPC and TLS when running the server separately.
   [PR #1299](https://github.com/lightninglabs/loop/pull/1299)
@@ -214,6 +218,7 @@
 
 #### Contributors (Alphabetical Order)
 
+- Alex Bosworth
 - Boris Nagaev
 - claravanstaden
 - Slyghtning
