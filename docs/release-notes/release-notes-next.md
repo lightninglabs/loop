@@ -19,6 +19,11 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
 
+* A static address Loop In that waits for its published HTLC timeout sweep to
+  confirm now keeps watching after a chain notifier error. Before, such an
+  error moved the Loop In to `Failed` although the refund was already
+  published.
+
 #### Maintenance
 
 * Log swap state machine action failures at warning level and include the
