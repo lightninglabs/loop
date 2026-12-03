@@ -46,6 +46,10 @@ const (
 
 var (
 	dustLimit = lnwallet.DustLimitForSize(input.P2TRSize)
+
+	// ErrFastRequiresChange is returned when fast publication would have
+	// no change output to accelerate.
+	ErrFastRequiresChange = errors.New("--fast requires a change output")
 )
 
 // Config contains the services required for the loop-in manager.
@@ -1109,12 +1113,11 @@ func (m *Manager) initiateLoopIn(ctx context.Context,
 
 	// Calculate the total deposit amount and check if the selected amount
 	// would leave a dust output.
-	swapAmount, err := DeduceSwapAmount(
-		sumOfDeposits(selectedDeposits), req.SelectedAmount,
+	swapAmount, err := DepositSwapAmount(
+		selectedDeposits, req.SelectedAmount, req.Fast,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("unable to determine swap amount: %w",
-			err)
+		return nil, err
 	}
 
 	// Private and route hints are mutually exclusive as setting private
@@ -1410,6 +1413,22 @@ func blocksUntilDepositExpiry(confirmationHeight, blockHeight,
 	}
 
 	return depositExpiryHeight - blockHeight
+}
+
+// DepositSwapAmount validates the selected deposits and amount for a new swap.
+func DepositSwapAmount(deposits []*deposit.Deposit, amount btcutil.Amount,
+	fast bool) (btcutil.Amount, error) {
+
+	total := sumOfDeposits(deposits)
+	swapAmount, err := DeduceSwapAmount(total, amount)
+	if err != nil {
+		return 0, fmt.Errorf("unable to determine swap amount: %w", err)
+	}
+	if fast && swapAmount == total {
+		return 0, ErrFastRequiresChange
+	}
+
+	return swapAmount, nil
 }
 
 // DeduceSwapAmount calculates the swap amount based on the selected amount and

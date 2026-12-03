@@ -1174,6 +1174,16 @@ func TestInitiateLoopInAllowsFreshSelectedDeposit(t *testing.T) {
 	})
 	require.ErrorIs(t, err, quoteErr)
 	require.Equal(t, selectedDeposit.Value, quoteGetter.amount)
+
+	// Direct dispatch also validates fast mode before requesting a quote.
+	for _, amount := range []btcutil.Amount{0, selectedDeposit.Value} {
+		_, err = manager.initiateLoopIn(ctx, &loop.StaticAddressLoopInRequest{
+			DepositOutpoints: []string{selectedOutpoint},
+			SelectedAmount:   amount,
+			Fast:             true,
+		})
+		require.ErrorIs(t, err, ErrFastRequiresChange)
+	}
 }
 
 // TestUpdateLoopInSendsUpdateAfterSuccessfulStoreUpdate protects the

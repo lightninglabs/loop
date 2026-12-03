@@ -1091,7 +1091,7 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 
 	var (
 		selectedAmount     = btcutil.Amount(req.Amt)
-		totalDepositAmount btcutil.Amount
+		selectedDeposits   []*deposit.Deposit
 		autoSelectDeposits = req.AutoSelectDeposits
 		currentHeight      uint32
 		err                error
@@ -1143,7 +1143,7 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 				"deposits: %w", err)
 		}
 
-		selectedDeposits, err := loopin.SelectDeposits(
+		selectedDeposits, err = loopin.SelectDeposits(
 			selectedAmount, deposits, currentHeight,
 		)
 		if err != nil {
@@ -1151,9 +1151,9 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 				err)
 		}
 
-		numDeposits = len(selectedDeposits)
 	} else if len(req.DepositOutpoints) > 0 {
-		selectedDeposits, ok := s.depositManager.AllStringOutpointsActiveDeposits(
+		var ok bool
+		selectedDeposits, ok = s.depositManager.AllStringOutpointsActiveDeposits(
 			req.DepositOutpoints, deposit.Deposited,
 		)
 		if !ok {
@@ -1161,26 +1161,20 @@ func (s *swapClientServer) GetLoopInQuote(ctx context.Context,
 				req.DepositOutpoints,
 			)
 		}
-		numDeposits = len(selectedDeposits)
-		for _, d := range selectedDeposits {
-			totalDepositAmount += d.Value
-		}
-
 		if err := loopin.ValidateDepositsSwappable(
 			selectedDeposits, currentHeight,
 		); err != nil {
 			return nil, err
 		}
+	}
 
-		// If a fractional amount is also selected, we check if it
-		// leads to a dust change output.
-		selectedAmount, err = loopin.DeduceSwapAmount(
-			totalDepositAmount, selectedAmount,
+	if len(selectedDeposits) > 0 {
+		numDeposits = len(selectedDeposits)
+		selectedAmount, err = loopin.DepositSwapAmount(
+			selectedDeposits, selectedAmount, req.Fast,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("error calculating "+
-				"swap amount from selected amount: %v",
-				err)
+			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 	}
 
@@ -2822,6 +2816,9 @@ func (s *swapClientServer) StaticAddressLoopIn(ctx context.Context,
 	}
 
 	loopIn, err := s.staticLoopInManager.DeliverLoopInRequest(ctx, req)
+	if errors.Is(err, loopin.ErrFastRequiresChange) {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
