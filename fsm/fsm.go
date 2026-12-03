@@ -308,7 +308,7 @@ func (s *StateMachine) RemoveObserver(observer Observer) bool {
 // HandleError is a helper function that can be used by actions to handle
 // errors.
 func (s *StateMachine) HandleError(err error) EventType {
-	log.Errorf("StateMachine error: %s", err)
+	log.Warnf("Action in state %v failed: %v", s.current, err)
 	s.LastActionError = err
 	return OnError
 }

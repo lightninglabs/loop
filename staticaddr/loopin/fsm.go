@@ -262,7 +262,13 @@ func (f *FSM) updateLoopIn(ctx context.Context, notification fsm.Notification) {
 	}
 
 	if !stored {
-		f.Warnf("Loop-in not stored in db, can't update")
+		// An initiation failure can reach both cleanup states before
+		// the swap has been stored.
+		if notification.NextState != UnlockDeposits &&
+			notification.NextState != Failed {
+
+			f.Warnf("Loop-in not stored in db, can't update")
+		}
 
 		return
 	}
