@@ -24,6 +24,8 @@ import (
 	"github.com/lightningnetwork/lnd/routing/route"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/term"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -886,9 +888,8 @@ var staticAddressLoopInCommand = &cli.Command{
 		},
 		&cli.BoolFlag{
 			Name: "fast",
-			Usage: "Usage: complete the swap faster by paying a " +
-				"higher fee, so the change output is " +
-				"available sooner",
+			Usage: "pay a higher fee to receive change sooner " +
+				"(requires a change output)",
 		},
 		&cli.Uint64Flag{
 			Name: "max_swap_fee_sat",
@@ -936,6 +937,10 @@ func staticAddressLoopIn(ctx context.Context, cmd *cli.Command) error {
 
 	default:
 		selectedAmount = int64(cmd.Uint64(staticAddressAmountFlagName))
+	}
+
+	if cmd.Bool("fast") && selectedAmount == 0 {
+		return loopin.ErrFastRequiresChange
 	}
 
 	client, cleanup, err := getClient(cmd)
@@ -1032,7 +1037,7 @@ func staticAddressLoopIn(ctx context.Context, cmd *cli.Command) error {
 	}
 	quote, err := client.GetLoopInQuote(ctx, quoteReq)
 	if err != nil {
-		return err
+		return staticLoopInRequestError(err)
 	}
 
 	// Resolve the effective swap fee cap. When the user provides
@@ -1096,12 +1101,21 @@ func staticAddressLoopIn(ctx context.Context, cmd *cli.Command) error {
 
 	resp, err := client.StaticAddressLoopIn(ctx, req)
 	if err != nil {
-		return err
+		return staticLoopInRequestError(err)
 	}
 
 	printRespJSON(resp)
 
 	return nil
+}
+
+// staticLoopInRequestError displays request validation errors directly.
+func staticLoopInRequestError(err error) error {
+	if s := status.Convert(err); s.Code() == codes.InvalidArgument {
+		return errors.New(s.Message())
+	}
+
+	return err
 }
 
 func containsDuplicates(outpoints []string) bool {

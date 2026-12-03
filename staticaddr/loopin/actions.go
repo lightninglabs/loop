@@ -82,7 +82,9 @@ func (f *FSM) InitHtlcAction(ctx context.Context,
 	}()
 
 	returnError := func(err error) fsm.EventType {
-		event = f.HandleError(err)
+		// The manager reports initiation errors to the log and caller.
+		f.LastActionError = err
+		event = fsm.OnError
 
 		return event
 	}

@@ -979,6 +979,30 @@ func TestGetLoopInQuoteAllowsFreshSelectedDeposit(t *testing.T) {
 	require.Zero(t, depMgr.recordLookupCalls)
 	require.Zero(t, depMgr.visibleLookupCalls)
 
+	// Both explicit and automatic selection can spend the exact amount.
+	for _, auto := range []bool{false, true} {
+		req := &looprpc.QuoteRequest{
+			Amt:                int64(fresh.Value),
+			AutoSelectDeposits: auto,
+			Fast:               true,
+		}
+		if !auto {
+			req.DepositOutpoints = []string{fresh.OutPoint.String()}
+		}
+		quoter.request = nil
+		_, err := server.GetLoopInQuote(t.Context(), req)
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+		require.Equal(t, "--fast requires a change output",
+			status.Convert(err).Message(),
+		)
+		require.Nil(t, quoter.request)
+
+		req.Amt -= 1_000
+		_, err = server.GetLoopInQuote(t.Context(), req)
+		require.NoError(t, err)
+		require.True(t, quoter.request.Fast)
+	}
+
 	// A rejected selection names the deposit that is not available. A
 	// duplicate selection only fails as a whole.
 	unknown := wire.OutPoint{Hash: chainhash.Hash{99}}.String()

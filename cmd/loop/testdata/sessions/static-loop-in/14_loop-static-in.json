@@ -38,7 +38,7 @@
           "   --all                            loop in all static address deposits. (default: false)\n",
           "   --payment_timeout duration       the maximum time in seconds that the server is allowed to take for the swap payment. The client can retry the swap with adjusted parameters after the payment timed out. (default: 0s)\n",
           "   --amt uint, --amount uint        the number of satoshis that should be swapped from the selected deposits. If thereis change it is sent back to the static address. (default: 0)\n",
-          "   --fast                           Usage: complete the swap faster by paying a higher fee, so the change output is available sooner (default: false)\n",
+          "   --fast                           pay a higher fee to receive change sooner (requires a change output) (default: false)\n",
           "   --max_swap_fee_sat uint          the maximum swap fee in satoshis. If set, the swap is rejected when the quoted fee exceeds this cap. The maximum allowed value is 10000000. On-chain fees for creating static deposits are unaffected. (default: 0)\n",
           "   --max_swap_fee_ppm uint          the maximum swap fee expressed in parts per million of the swap amount. If set together with --max_swap_fee_sat the tighter cap is used. (default: 0)\n",
           "   --last_hop string                the pubkey of the last hop to use for this swap\n",
