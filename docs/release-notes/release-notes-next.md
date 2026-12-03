@@ -8,6 +8,10 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### Bug Fixes
 
+* `loop static in --fast` now requires a change output. If the swap spends
+  the full value of the selected deposits, the CLI reports
+  `--fast requires a change output` before prompting for confirmation.
+
 * `loop static listaddresses --include-deposits --filter <state>` lists only
   the addresses that have a deposit in that state. Before, it listed every
   address and only emptied the deposit lists of the others. The
@@ -16,5 +20,10 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   `next_after_id` is set.
 
 #### Maintenance
+
+* Log swap state machine action failures at warning level and include the
+  state name. A static address loop-in that fails during initiation reports
+  the cause once in the daemon log. Cleanup of an unstored swap no longer
+  emits missing-record warnings.
 
 #### Contributors (Alphabetical Order)
