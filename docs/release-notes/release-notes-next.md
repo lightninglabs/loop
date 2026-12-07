@@ -8,6 +8,13 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### Bug Fixes
 
+* Autoloop no longer counts a Loop In whose invoice has been paid towards the
+  in-flight limit (`autoinflight`). Such a swap only waits for the server's
+  sweep, which can take hours because sweeps are batched. With the default
+  limit of 1, it blocked every new suggestion with `AUTO_REASON_IN_FLIGHT`
+  until the sweep confirmed. Its worst-case fees still count against the
+  budget until it completes.
+
 * `loop static in --fast` now requires a change output. If the swap spends
   the full value of the selected deposits, the CLI reports
   `--fast requires a change output` before prompting for confirmation.
