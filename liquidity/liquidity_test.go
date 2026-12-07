@@ -1350,6 +1350,17 @@ func TestFeeBudget(t *testing.T) {
 	}
 }
 
+// autoLoopIn returns an autoloop Loop In whose latest state is the given one.
+func autoLoopIn(state loopdb.SwapState) *loopdb.LoopIn {
+	return &loopdb.LoopIn{
+		Contract: autoInContract,
+		Events: []*loopdb.LoopEvent{{
+			State: state,
+			Time:  testTime,
+		}},
+	}
+}
+
 // TestInFlightLimit tests the limit we place on the number of in-flight swaps
 // that are allowed.
 func TestInFlightLimit(t *testing.T) {
@@ -1441,6 +1452,41 @@ func TestInFlightLimit(t *testing.T) {
 			},
 		},
 		{
+			// A loop in that waits for its invoice to be paid
+			// takes the only in-flight slot.
+			name:        "pending loop in takes the slot",
+			maxInFlight: 1,
+			existingInSwaps: []*loopdb.LoopIn{
+				autoLoopIn(loopdb.StateHtlcPublished),
+			},
+			suggestions: &Suggestions{
+				DisqualifiedChans: map[lnwire.ShortChannelID]Reason{
+					chanID1: ReasonInFlight,
+					chanID2: ReasonInFlight,
+				},
+				DisqualifiedPeers: noPeersDisqualified,
+			},
+		},
+		{
+			// A loop in whose invoice is settled only waits for
+			// the server's sweep, so it doesn't take the only
+			// in-flight slot.
+			name:        "settled loop in leaves the slot",
+			maxInFlight: 1,
+			existingInSwaps: []*loopdb.LoopIn{
+				autoLoopIn(loopdb.StateInvoiceSettled),
+			},
+			suggestions: &Suggestions{
+				OutSwaps: []loop.OutRequest{
+					chan1Rec,
+				},
+				DisqualifiedChans: map[lnwire.ShortChannelID]Reason{
+					chanID2: ReasonInFlight,
+				},
+				DisqualifiedPeers: noPeersDisqualified,
+			},
+		},
+		{
 			name:        "peer rules max swaps exceeded",
 			maxInFlight: 2,
 			existingSwaps: []*loopdb.LoopOut{
@@ -1511,6 +1557,108 @@ func TestInFlightLimit(t *testing.T) {
 				t, newSuggestSwapsSetup(cfg, lnd, params),
 				testCase.suggestions, nil,
 			)
+		})
+	}
+}
+
+// TestSettledLoopInPeerRule tests the case from issue #1321: an autoloop
+// Loop In to a peer with a Loop In rule and the default in-flight limit of 1.
+// A swap whose invoice is settled only waits for the server's sweep, so the
+// next Loop In to that peer may start, while it still holds its worst-case
+// fees against the budget. A swap that waits for its payment still blocks it.
+func TestSettledLoopInPeerRule(t *testing.T) {
+	tests := []struct {
+		name       string
+		state      loopdb.SwapState
+		wantInSwap bool
+	}{
+		{
+			name:  "payment pending",
+			state: loopdb.StateHtlcPublished,
+		},
+		{
+			name:       "invoice settled",
+			state:      loopdb.StateInvoiceSettled,
+			wantInSwap: true,
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			ctx := t.Context()
+			cfg, lnd := newTestConfig()
+			cfg.LoopInQuote = func(context.Context,
+				*loop.LoopInQuoteRequest) (*loop.LoopInQuote,
+				error) {
+
+				return &loop.LoopInQuote{
+					SwapFee:  10,
+					MinerFee: 10,
+				}, nil
+			}
+
+			lastHop := peer1
+			existing := &loopdb.LoopIn{
+				Contract: &loopdb.LoopInContract{
+					Label:          autoInContract.Label,
+					InitiationTime: testBudgetStart,
+					MaxMinerFee:    500,
+					MaxSwapFee:     500,
+					LastHop:        &lastHop,
+				},
+				Events: []*loopdb.LoopEvent{{
+					State: testCase.state,
+					Time:  testTime,
+				}},
+			}
+			cfg.ListLoopIn = func(context.Context) (
+				[]*loopdb.LoopIn, error) {
+
+				return []*loopdb.LoopIn{existing}, nil
+			}
+			lnd.Channels = []lndclient.ChannelInfo{{
+				ChannelID:     chanID1.ToUint64(),
+				PubKeyBytes:   peer1,
+				Capacity:      100000,
+				RemoteBalance: 100000,
+			}}
+
+			m := NewManager(cfg)
+			params := m.GetParameters()
+			params.AutoloopBudgetLastRefresh = testBudgetStart
+			params.MaxAutoInFlight = 1
+			params.AutoFeeBudget = 100000
+			params.FeeLimit = NewFeePortion(500000)
+			params.PeerRules = map[route.Vertex]*SwapRule{
+				peer1: {
+					ThresholdRule: NewThresholdRule(0, 60),
+					Type:          swap.TypeIn,
+				},
+			}
+			require.NoError(t, m.setParameters(ctx, params))
+
+			suggestions, err := m.SuggestSwaps(ctx)
+			require.NoError(t, err)
+			require.Equal(
+				t, testCase.wantInSwap,
+				len(suggestions.InSwaps) == 1,
+			)
+			if !testCase.wantInSwap {
+				require.Equal(
+					t, ReasonInFlight,
+					suggestions.DisqualifiedPeers[peer1],
+				)
+			}
+
+			// Either way, the existing swap holds its worst-case
+			// fees against the budget.
+			summary := m.checkExistingAutoLoopsWithStatic(
+				nil, []*loopdb.LoopIn{existing}, nil,
+				testBudgetStart,
+			)
+			require.Equal(t, worstCaseInFees(
+				500, 500, defaultLoopInSweepFee,
+			), summary.pendingFees)
 		})
 	}
 }

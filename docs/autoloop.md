@@ -262,7 +262,9 @@ can be increased if you would like to perform more automated swaps simultaneousl
 If you have set a very high sweep target for your automatically dispatched swaps, 
 you may want to increase this value, because Autoloop will wait for the 
 swap to fully complete, including the sweep confirming, before it dispatches 
-another swap. 
+another swap. A Loop In whose invoice has been paid doesn't count towards the
+limit while it waits for the server's sweep, because nothing is left for the
+client to do.
 
 ```
 loop setparams --autoinflight=2

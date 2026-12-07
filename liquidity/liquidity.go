@@ -1786,10 +1786,11 @@ type existingAutoLoopSummary struct {
 	pendingFees btcutil.Amount
 
 	// inFlightCount is the total number of automated swaps that are
-	// currently in flight. Note that this may race with swap completion,
-	// but not with initiation of new automated swaps, this is ok, because
-	// it can only lead to dispatching fewer swaps than we could have (not
-	// too many).
+	// currently in flight. A loop in whose invoice is settled isn't
+	// counted, because only the server's sweep is left. Note that this may
+	// race with swap completion, but not with initiation of new automated
+	// swaps, this is ok, because it can only lead to dispatching fewer
+	// swaps than we could have (not too many).
 	inFlightCount int
 }
 
@@ -1869,9 +1870,15 @@ func (m *Manager) checkExistingAutoLoopsWithStatic(
 
 		// If an autoloop is in a pending state, we always count it in
 		// our current budget, and record the worst-case fees for it,
-		// because we do not know how it will resolve.
+		// because we do not know how it will resolve. A loop in whose
+		// invoice is settled is complete from the client's
+		// perspective, only the server's sweep is left, so it doesn't
+		// take an in-flight slot. currentSwapTraffic treats it the
+		// same way.
 		if pending {
-			summary.inFlightCount++
+			if in.State().State != loopdb.StateInvoiceSettled {
+				summary.inFlightCount++
+			}
 			summary.pendingFees += worstCaseInFees(
 				in.Contract.MaxMinerFee, in.Contract.MaxSwapFee,
 				defaultLoopInSweepFee,
