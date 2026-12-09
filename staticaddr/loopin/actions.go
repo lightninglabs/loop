@@ -3,6 +3,7 @@ package loopin
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -2021,9 +2022,19 @@ func (f *FSM) isHtlcTx(tx *wire.MsgTx, htlcPkScript []byte) bool {
 	return paysTo(tx, htlcPkScript)
 }
 
+// errHtlcClaimedWithPreimage is returned if the htlc output was spent through
+// the htlc's success path while the client waited to sweep its timeout path.
+var errHtlcClaimedWithPreimage = errors.New("htlc claimed with the swap " +
+	"preimage")
+
 // htlcTimeoutSweepRetryDelay is the delay between retries when looking up the
 // htlc tx or creating or publishing the htlc timeout sweep transaction fails.
 const htlcTimeoutSweepRetryDelay = time.Hour
+
+// defaultHtlcClaimWatchRetryDelay is the default delay before the watch for a
+// claim of the htlc output with the swap preimage is registered again after it
+// failed.
+const defaultHtlcClaimWatchRetryDelay = time.Minute
 
 // defaultHtlcTxLookupTimeout is the default maximum time to wait for lnd to
 // report a spend when looking up the htlc tx to sweep, or the tx that already
@@ -2049,6 +2060,12 @@ func (f *FSM) SweepHtlcTimeoutAction(ctx context.Context,
 		// sweep after restart.
 		if ctx.Err() != nil {
 			return fsm.NoOp
+		}
+
+		// The server claimed the htlc, so there is nothing left to
+		// sweep.
+		if errors.Is(err, errHtlcClaimedWithPreimage) {
+			return f.finishClaimedHtlc(ctx, err)
 		}
 
 		f.LastActionError = err
@@ -2104,6 +2121,13 @@ func (f *FSM) MonitorHtlcTimeoutSweepAction(ctx context.Context,
 		return f.HandleError(err)
 	}
 
+	// If lnd released the preimage before the payment failed, the server
+	// may claim the htlc before the sweep confirms. The sweep then never
+	// confirms, so watch for such a claim as well.
+	claimCtx, cancelClaimWatch := context.WithCancel(ctx)
+	defer cancelClaimWatch()
+	claimChan := f.watchHtlcClaim(claimCtx)
+
 	for {
 		select {
 		case err := <-errChan:
@@ -2112,6 +2136,9 @@ func (f *FSM) MonitorHtlcTimeoutSweepAction(ctx context.Context,
 			}
 
 			return f.HandleError(err)
+
+		case err := <-claimChan:
+			return f.finishClaimedHtlc(ctx, err)
 
 		case conf := <-htlcTimeoutTxidChan:
 			err = f.cfg.DepositManager.TransitionDeposits(
@@ -2236,18 +2263,25 @@ func (f *FSM) createAndPublishHtlcTimeoutSweepTx(ctx context.Context) error {
 		}
 
 		// lnd also reports missing inputs and mempool conflicts this
-		// way. With the invoice canceled, only our sweeps can spend the
-		// htlc output, so monitor the confirmed spender.
-		spendingTx, spendErr := f.htlcSpendingTx(
-			ctx, timeoutTx.TxIn[0].PreviousOutPoint,
-		)
+		// way. With the invoice canceled, usually only our sweeps can
+		// spend the htlc output, so monitor the confirmed spender.
+		htlcOutpoint := timeoutTx.TxIn[0].PreviousOutPoint
+		spendingTx, spendErr := f.htlcSpendingTx(ctx, htlcOutpoint)
 		if spendErr != nil {
 			return fmt.Errorf("%v: %w, and no confirmed spend of the "+
 				"htlc output was found: %w", txLabel, err, spendErr)
 		}
 
-		// The monitor only sees txs paying the sweep address.
+		// If lnd released the preimage before the payment failed, the
+		// server may have claimed the htlc through its success path.
+		// No sweep of ours can follow, so report that as final.
 		hash := spendingTx.TxHash()
+		if f.isHtlcSuccessSpend(spendingTx, htlcOutpoint) {
+			return fmt.Errorf("%v: %w in tx %v", txLabel,
+				errHtlcClaimedWithPreimage, hash)
+		}
+
+		// The monitor only sees txs paying the sweep address.
 		paysSweepAddr, _ := input.FindScriptOutputIndex(
 			spendingTx, timeoutTx.TxOut[0].PkScript,
 		)
@@ -2269,6 +2303,142 @@ func (f *FSM) createAndPublishHtlcTimeoutSweepTx(ctx context.Context) error {
 	f.loopIn.HtlcTimeoutSweepTxHash = &hash
 
 	return nil
+}
+
+// isHtlcSuccessSpend reports whether tx spends the htlc output through the
+// htlc's success path, which reveals the swap preimage in the witness.
+func (f *FSM) isHtlcSuccessSpend(tx *wire.MsgTx,
+	htlcOutpoint wire.OutPoint) bool {
+
+	for _, txIn := range tx.TxIn {
+		if txIn.PreviousOutPoint != htlcOutpoint {
+			continue
+		}
+
+		for _, item := range txIn.Witness {
+			if len(item) == lntypes.PreimageSize &&
+				sha256.Sum256(item) == f.loopIn.SwapHash {
+
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// watchHtlcClaim watches the htlc output until ctx ends, and sends an error on
+// the returned channel if the htlc output is spent through the htlc's success
+// path. Other spends are left to the caller. If the htlc output can't be
+// watched, a warning is logged and the watch is registered again after a
+// delay: without it, a claim would leave the caller waiting for a sweep that
+// can no longer confirm.
+func (f *FSM) watchHtlcClaim(ctx context.Context) <-chan error {
+	claimChan := make(chan error, 1)
+
+	retryDelay := f.cfg.HtlcClaimWatchRetryDelay
+	if retryDelay == 0 {
+		retryDelay = defaultHtlcClaimWatchRetryDelay
+	}
+
+	go func() {
+		for {
+			err := f.waitForHtlcClaim(ctx, claimChan)
+			if err == nil || ctx.Err() != nil {
+				return
+			}
+
+			f.Warnf("unable to watch the htlc output for a claim "+
+				"with the swap preimage, retrying in %v: %v",
+				retryDelay, err)
+
+			select {
+			case <-ctx.Done():
+				return
+
+			case <-time.After(retryDelay):
+			}
+		}
+	}()
+
+	return claimChan
+}
+
+// waitForHtlcClaim waits for the spend of the htlc output, and sends an error
+// on claimChan if the spend reveals the swap preimage.
+func (f *FSM) waitForHtlcClaim(ctx context.Context,
+	claimChan chan<- error) error {
+
+	htlcTx, err := f.fetchHtlcTx(ctx)
+	if err != nil {
+		return err
+	}
+
+	htlc, err := f.loopIn.getHtlc(f.cfg.ChainParams)
+	if err != nil {
+		return err
+	}
+
+	htlcOutpoint, _, err := f.loopIn.htlcOutput(htlcTx, htlc.PkScript)
+	if err != nil {
+		return err
+	}
+
+	spendChan, errChan, err := f.cfg.ChainNotifier.RegisterSpendNtfn(
+		ctx, &htlcOutpoint, htlc.PkScript,
+		int32(f.loopIn.InitiationHeight),
+	)
+	if err != nil {
+		return err
+	}
+
+	select {
+	case spend := <-spendChan:
+		if spend == nil || spend.SpendingTx == nil ||
+			!f.isHtlcSuccessSpend(spend.SpendingTx, htlcOutpoint) {
+
+			return nil
+		}
+
+		claimChan <- fmt.Errorf("%w in tx %v",
+			errHtlcClaimedWithPreimage, spend.SpendingTx.TxHash())
+
+		return nil
+
+	case err := <-errChan:
+		return err
+
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// finishClaimedHtlc ends a swap whose htlc the server claimed with the swap
+// preimage although the swap invoice was canceled. The deposits are spent to
+// the server as for a paid swap, so they move to the final looped-in state,
+// and the swap fails.
+func (f *FSM) finishClaimedHtlc(ctx context.Context,
+	claimErr error) fsm.EventType {
+
+	f.Errorf("the server claimed the htlc with the swap preimage "+
+		"although the swap invoice was canceled: %v", claimErr)
+
+	err := f.cfg.DepositManager.TransitionDeposits(
+		ctx, f.loopIn.Deposits, deposit.OnLoopedIn, deposit.LoopedIn,
+	)
+	if err != nil {
+		if ctx.Err() != nil {
+			return fsm.NoOp
+		}
+
+		return f.HandleError(fmt.Errorf("%w, and unable to transition "+
+			"the deposits to the looped in state: %w", claimErr,
+			err))
+	}
+
+	f.LastActionError = claimErr
+
+	return fsm.OnError
 }
 
 // htlcSpendingTx waits for the spend of the given htlc output and returns the

@@ -36,6 +36,7 @@ PublishExpirySweep --> PublishExpirySweep: OnRecover
 SweepHtlcTimeout
 SweepHtlcTimeout --> SweepHtlcTimeout: OnExpiry
 SweepHtlcTimeout --> HtlcTimeoutSwept: OnHtlcTimeoutSwept
+SweepHtlcTimeout --> LoopedIn: OnLoopedIn
 SweepHtlcTimeout --> SweepHtlcTimeout: OnRecover
 WaitForExpirySweep
 WaitForExpirySweep --> Deposited: OnError
