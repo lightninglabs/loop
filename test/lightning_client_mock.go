@@ -150,6 +150,10 @@ func (h *mockLightningClient) LookupInvoice(_ context.Context,
 	h.lnd.lock.Lock()
 	defer h.lnd.lock.Unlock()
 
+	if h.lnd.LookupInvoiceErr != nil {
+		return nil, h.lnd.LookupInvoiceErr
+	}
+
 	inv, ok := h.lnd.Invoices[hash]
 	if !ok {
 		return nil, fmt.Errorf("invoice: %x not found", hash)
