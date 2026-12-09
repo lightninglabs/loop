@@ -36,6 +36,25 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
 
+* Loop In and static address loop-ins handle swap invoices that lnd reports
+  as pending settlement
+  ([lnd#11555](https://github.com/lightningnetwork/lnd/pull/11555)): lnd
+  released the preimage, but the payment can still fail. A swap now waits for
+  the final invoice state and neither refunds its htlc nor completes until
+  then. The server cost of a Loop In only counts the settled htlcs of the
+  invoice. If lnd cancels a swap invoice after it released the preimage, Loop
+  logs an error. A Loop In then records the uncollected amount as server cost
+  if the server sweeps the htlc, or what the invoice collected as a negative
+  server cost if the htlc is refunded. A static address loop-in whose htlc the
+  server claimed fails instead of retrying the timeout sweep, and its deposits
+  move to the looped-in state.
+
+* A static address loop-in no longer fails if loopd stops while it moves the
+  swap's deposits to their final state, for example after the htlc timeout
+  sweep confirmed. Before, the deposits that already moved made the retry
+  after the restart fail, and the other deposits stayed in the timeout sweep
+  state.
+
 #### Maintenance
 
 * Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.
