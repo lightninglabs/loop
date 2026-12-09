@@ -31,6 +31,8 @@ import (
 	"github.com/lightningnetwork/lnd/lnwallet"
 	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
 	"github.com/lightningnetwork/lnd/lnwire"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -484,6 +486,25 @@ func (f *FSM) cancelSwapInvoice() error {
 	return err
 }
 
+// isInvoiceAlreadySettledError reports whether err shows that lnd refused to
+// cancel an invoice because it released the preimage, either for a settled
+// invoice or for one whose payment is still pending. gRPC transports lnd's
+// error as an Unknown status with the error text.
+func isInvoiceAlreadySettledError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if errors.Is(err, invoices.ErrInvoiceAlreadySettled) {
+		return true
+	}
+
+	rpcStatus, ok := status.FromError(err)
+
+	return ok && rpcStatus.Code() == codes.Unknown &&
+		rpcStatus.Message() == invoices.ErrInvoiceAlreadySettled.Error()
+}
+
 // handleInvoiceUpdate applies the monitor state's invoice-update semantics and
 // reports whether the update produced a terminal event.
 func (f *FSM) handleInvoiceUpdate(update lndclient.InvoiceUpdate) (
@@ -494,6 +515,14 @@ func (f *FSM) handleInvoiceUpdate(update lndclient.InvoiceUpdate) (
 		return fsm.NoOp, false
 
 	case invoices.ContractAccepted:
+		return fsm.NoOp, false
+
+	// lnd released the preimage, but the payment can still fail. Keep
+	// the deposits locked and wait for the final invoice state.
+	case invoices.ContractPendingSettle:
+		f.Infof("swap invoice preimage released, waiting for the " +
+			"payment to settle")
+
 		return fsm.NoOp, false
 
 	case invoices.ContractSettled:
@@ -1356,12 +1385,39 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 
 	// cancelInvoice only marks the invoice canceled after lnd acknowledges
 	// the request or the lookup/subscription already observed that state.
-	// Failures recover the monitor state without releasing deposits.
-	cancelInvoice := func(reason string) (fsm.EventType, bool) {
+	// Failures recover the monitor state without releasing deposits. It
+	// returns the event to recover with, whether the invoice is canceled,
+	// and whether its payment is pending. If lnd released the preimage, it
+	// refuses to cancel the invoice, and the payment can still settle. The
+	// monitor then keeps the deposits locked and waits for the final
+	// invoice state.
+	cancelInvoice := func(reason string) (fsm.EventType, bool, bool) {
+		if invoice.State == invoices.ContractPendingSettle {
+			f.Infof("%s, but the swap invoice preimage was "+
+				"released, waiting for the payment to settle",
+				reason)
+
+			return fsm.NoOp, false, true
+		}
+
 		if invoice.State != invoices.ContractCanceled {
 			f.Errorf("%s, canceling invoice", reason)
-			if err := f.cancelSwapInvoice(); err != nil {
-				return retryMonitor(err), false
+			err := f.cancelSwapInvoice()
+			switch {
+			case err == nil:
+
+			// The invoice subscription reports whether the
+			// payment settles or fails.
+			case isInvoiceAlreadySettledError(err):
+				f.Infof("swap invoice preimage already " +
+					"released, waiting for the payment " +
+					"to settle")
+				invoice.State = invoices.ContractPendingSettle
+
+				return fsm.NoOp, false, true
+
+			default:
+				return retryMonitor(err), false, false
 			}
 		}
 
@@ -1369,7 +1425,7 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 		invoice.State = invoices.ContractCanceled
 		invoiceCanceledForNonPayment = true
 
-		return fsm.NoOp, true
+		return fsm.NoOp, true, false
 	}
 
 	// All HTLC variants spend every original. One positively unspent original
@@ -1471,9 +1527,12 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 		}
 		deadlineChan = nil
 
-		event, canceled := cancelInvoice(
+		event, canceled, pending := cancelInvoice(
 			"server rejected confirmation risk wait after " + reason,
 		)
+		if pending {
+			return fsm.NoOp, false
+		}
 		if !canceled {
 			return event, true
 		}
@@ -1710,9 +1769,12 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 			// If the server didn't pay the invoice on time, we cancel
 			// it and keep monitoring the htlc tx. Confirmed HTLC
 			// deposits remain locked for timeout sweeping.
-			event, canceled := cancelInvoice(
+			event, canceled, pending := cancelInvoice(
 				"timeout waiting for invoice to be paid",
 			)
+			if pending {
+				continue
+			}
 			if !canceled {
 				return event
 			}
@@ -1813,7 +1875,12 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 
 			f.Infof("htlc timed out at block height %v",
 				currentHeight)
-			event, canceled := cancelInvoice("htlc timed out")
+			event, canceled, pending := cancelInvoice(
+				"htlc timed out",
+			)
+			if pending {
+				continue
+			}
 			if !canceled {
 				return event
 			}
