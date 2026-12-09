@@ -170,6 +170,9 @@ type LndMockServices struct {
 	ListPaymentsRequests []lndclient.ListPaymentsRequest
 	MissionControlState  []lndclient.MissionControlEntry
 
+	// LookupInvoiceErr, if set, is returned by LookupInvoice.
+	LookupInvoiceErr error
+
 	WaitForFinished func()
 
 	PublishHandler PublishHandler
@@ -232,6 +235,15 @@ func (s *LndMockServices) SetInvoice(invoice *lndclient.Invoice) {
 
 	invoiceCopy := *invoice
 	s.Invoices[invoice.Hash] = &invoiceCopy
+}
+
+// SetLookupInvoiceErr sets the error that LookupInvoice returns. A nil error
+// makes LookupInvoice return the stored invoices again.
+func (s *LndMockServices) SetLookupInvoiceErr(err error) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	s.LookupInvoiceErr = err
 }
 
 // IsDone checks whether all channels have been fully emptied. If not this may

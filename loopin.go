@@ -124,6 +124,18 @@ func isInvoiceNotFoundError(err error) bool {
 		rpcStatus.Message() == invpkg.ErrInvoiceNotFound.Error()
 }
 
+// isLookupInvoiceNotFoundError returns true if the error of an invoice lookup
+// reports that lnd does not know the invoice. Unlike CancelInvoice, lnd's
+// LookupInvoice reports this with the gRPC code NotFound.
+func isLookupInvoiceNotFoundError(err error) bool {
+	if isInvoiceNotFoundError(err) {
+		return true
+	}
+
+	rpcStatus, ok := status.FromError(err)
+	return ok && rpcStatus.Code() == codes.NotFound
+}
+
 // loopInSwap contains all the in-memory state related to a pending loop in
 // swap.
 type loopInSwap struct {
@@ -152,6 +164,23 @@ type loopInSwap struct {
 	// cancellation of the swap invoice, or no longer knows the invoice.
 	// Either way, the server can no longer pay it.
 	invoiceCanceled bool
+
+	// canceledInvoiceKnown is set once it is known whether lnd had
+	// released the preimage of the canceled swap invoice: from the invoice
+	// update, from a lookup of the invoice, or because lnd no longer knows
+	// the invoice. Until then, the swap doesn't complete, since its server
+	// cost would be unknown.
+	canceledInvoiceKnown bool
+
+	// releasedInvoiceCanceled is set if lnd reported the swap invoice as
+	// canceled after it had released its preimage. The server may then
+	// know the preimage and sweep the htlc, although the invoice only
+	// collected releasedCollected.
+	releasedInvoiceCanceled bool
+
+	// releasedCollected is the amount that the swap invoice collected
+	// before it was canceled after the release of its preimage.
+	releasedCollected btcutil.Amount
 
 	abandonChan chan struct{}
 
@@ -1100,8 +1129,12 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 	htlcKeyRevealed := false
 	for {
 		// Check stop conditions. A canceled invoice is final even if
-		// lnd deleted it and never reports the cancellation.
-		if htlcSpend && (invoiceFinalized || s.invoiceCanceled) {
+		// lnd deleted it and never reports the cancellation. The swap
+		// only completes once it is known whether lnd released the
+		// preimage before the cancellation, which decides the server
+		// cost.
+		canceled := s.invoiceCanceled && s.canceledInvoiceKnown
+		if htlcSpend && (invoiceFinalized || canceled) {
 			break
 		}
 		if s.state == loopdb.StateInvoiceSettled {
@@ -1126,9 +1159,21 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 		case notification := <-s.blockEpochChan:
 			s.height = notification.(int32)
 
-			sweepFee, err = publishTxOnTimeout()
-			if err != nil {
-				return err
+			// Once the htlc is spent and the invoice canceled, only
+			// the lookup of the invoice is left, so the timeout tx
+			// isn't published again.
+			if !htlcSpend || !s.invoiceCanceled {
+				sweepFee, err = publishTxOnTimeout()
+				if err != nil {
+					return err
+				}
+			}
+
+			// A failed lookup of the canceled invoice is retried
+			// at every block, until the invoice update or a lookup
+			// tells whether lnd released the preimage.
+			if s.invoiceCanceled && !s.canceledInvoiceKnown {
+				s.lookupCanceledInvoice(ctx)
 			}
 
 			if s.invoiceSettled && !htlcKeyRevealed {
@@ -1147,6 +1192,12 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 			}
 
 			htlcSpend = true
+
+			// The swap can only complete once it is known whether
+			// lnd released the preimage of the canceled invoice.
+			if s.invoiceCanceled && !s.canceledInvoiceKnown {
+				s.lookupCanceledInvoice(ctx)
+			}
 
 		// Swap invoice ntfn error.
 		case err, ok := <-swapInvoiceErr:
@@ -1210,11 +1261,22 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 				s.cost.Server = s.AmountRequested - collected
 
 			// Canceled invoice has no effect on server cost
-			// balance. The cancellation is final, so the refund
-			// doesn't need to cancel the invoice again.
+			// balance, unless lnd released the preimage before the
+			// payment failed. The cancellation is final, so the
+			// refund doesn't need to cancel the invoice again.
 			case invpkg.ContractCanceled:
 				invoiceFinalized = true
 				s.invoiceCanceled = true
+				s.canceledInvoiceKnown = true
+
+				if update.PreimageReleased {
+					s.handleReleasedInvoiceCanceled(
+						collectedAmount(
+							update.Htlcs,
+							update.AmtPaid,
+						),
+					)
+				}
 			}
 
 		case <-ctx.Done():
@@ -1222,7 +1284,93 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 		}
 	}
 
+	// A swap invoice that lnd canceled after the release of its preimage
+	// still keeps what it collected.
+	if s.releasedInvoiceCanceled {
+		switch {
+		// If the server swept the htlc with the preimage after the
+		// payment failed, it only paid what the swap invoice collected.
+		case s.state == loopdb.StateSuccess:
+			s.log.Errorf("Server swept the htlc with the swap "+
+				"preimage, but the swap invoice only collected "+
+				"%v", s.releasedCollected)
+
+			s.cost.Server = s.AmountRequested - s.releasedCollected
+
+		// The htlc was refunded, so the server paid what the swap
+		// invoice collected without getting anything in return.
+		case s.releasedCollected != 0:
+			s.log.Warnf("Htlc refunded, but the swap invoice "+
+				"collected %v before it was canceled",
+				s.releasedCollected)
+
+			s.cost.Server = -s.releasedCollected
+		}
+	}
+
 	return nil
+}
+
+// handleReleasedInvoiceCanceled records that lnd canceled the swap invoice
+// after it had released its preimage. The payment failed, for example because
+// the server reclaimed its htlc on chain, but the server may have learned the
+// preimage and can still sweep the swap htlc. The swap keeps waiting for the
+// htlc spend, and refunds the htlc at its expiry if the server doesn't sweep
+// it.
+func (s *loopInSwap) handleReleasedInvoiceCanceled(collected btcutil.Amount) {
+	// Both the refund check and the invoice update can report the
+	// cancellation.
+	if s.releasedInvoiceCanceled {
+		return
+	}
+
+	s.log.Errorf("Swap invoice canceled after its preimage was "+
+		"released. The server may sweep the htlc with the preimage, "+
+		"although the invoice only collected %v. The htlc is refunded "+
+		"at its expiry if it is still unspent", collected)
+
+	s.releasedInvoiceCanceled = true
+	s.releasedCollected = collected
+}
+
+// checkCanceledInvoice records if lnd canceled the swap invoice after it had
+// released its preimage.
+func (s *loopInSwap) checkCanceledInvoice(invoice *lndclient.Invoice) {
+	if invoice.State != invpkg.ContractCanceled {
+		return
+	}
+
+	s.canceledInvoiceKnown = true
+	if !invoice.PreimageReleased {
+		return
+	}
+
+	s.handleReleasedInvoiceCanceled(collectedAmount(
+		invoice.Htlcs, invoice.AmountPaid.ToSatoshis(),
+	))
+}
+
+// lookupCanceledInvoice looks up the swap invoice that Loop canceled. lnd's
+// CancelInvoice also succeeds if lnd had already canceled the invoice after
+// the release of its preimage, and the swap can see the htlc spend before the
+// invoice update that reports this. So the lookup tells whether lnd released
+// the preimage. A failed lookup is only logged: the cancellation is final and
+// the refund must not wait for it. The swap then doesn't complete until a later
+// lookup or the invoice update tells. lnd only deletes canceled invoices, so
+// for an invoice that lnd no longer knows, it can't tell anymore.
+func (s *loopInSwap) lookupCanceledInvoice(ctx context.Context) {
+	invoice, err := s.lnd.Client.LookupInvoice(ctx, s.hash)
+	switch {
+	case err == nil:
+		s.checkCanceledInvoice(invoice)
+
+	case isLookupInvoiceNotFoundError(err):
+		s.canceledInvoiceKnown = true
+
+	default:
+		s.log.Warnf("Unable to look up the canceled swap invoice, "+
+			"retrying at the next block: %v", err)
+	}
 }
 
 // authorizeRefund makes sure that the swap invoice can no longer be settled
@@ -1247,7 +1395,11 @@ func (s *loopInSwap) authorizeRefund(ctx context.Context) (bool, error) {
 
 	err := s.lnd.Invoices.CancelInvoice(ctx, s.hash)
 	switch {
-	case err == nil, isInvoiceNotFoundError(err):
+	case err == nil:
+		s.lookupCanceledInvoice(ctx)
+
+	case isInvoiceNotFoundError(err):
+		s.canceledInvoiceKnown = true
 
 	case isInvoiceAlreadySettledError(err):
 		// The swap can complete before the invoice update that
@@ -1271,6 +1423,7 @@ func (s *loopInSwap) authorizeRefund(ctx context.Context) (bool, error) {
 		if invoice.State == invpkg.ContractCanceled {
 			s.log.Infof("Swap invoice canceled after its preimage " +
 				"release, refunding the htlc")
+			s.checkCanceledInvoice(invoice)
 			s.invoiceCanceled = true
 
 			return true, nil
@@ -1385,8 +1538,12 @@ func (s *loopInSwap) processHtlcSpend(ctx context.Context,
 		// lnd no longer knows was canceled before the refund.
 		err := s.lnd.Invoices.CancelInvoice(ctx, s.hash)
 		switch {
-		case err == nil, isInvoiceNotFoundError(err):
+		case err == nil:
 			s.invoiceCanceled = true
+
+		case isInvoiceNotFoundError(err):
+			s.invoiceCanceled = true
+			s.canceledInvoiceKnown = true
 
 		case !isInvoiceAlreadySettledError(err):
 			return err
