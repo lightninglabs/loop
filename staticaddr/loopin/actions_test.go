@@ -66,6 +66,11 @@ func TestHandleInvoiceUpdate(t *testing.T) {
 			event: fsm.NoOp,
 		},
 		{
+			name:  "pending settle",
+			state: invoices.ContractPendingSettle,
+			event: fsm.NoOp,
+		},
+		{
 			name:  "settled",
 			state: invoices.ContractSettled,
 			event: OnPaymentReceived,
