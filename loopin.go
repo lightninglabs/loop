@@ -63,9 +63,10 @@ var (
 )
 
 // isInvoiceAlreadySettledError reports whether err indicates that an invoice
-// cancellation failed because the invoice was already settled. If lnd returns
-// the sentinel from an RPC handler, gRPC transports it as an Unknown status
-// with the sentinel's error text.
+// cancellation failed because the invoice was already settled. lnd also
+// returns this error for an invoice whose preimage it released while the
+// payment is still pending. If lnd returns the sentinel from an RPC handler,
+// gRPC transports it as an Unknown status with the sentinel's error text.
 func isInvoiceAlreadySettledError(err error) bool {
 	if err == nil {
 		return false
@@ -1151,6 +1152,14 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 				update.State)
 
 			switch update.State {
+			// lnd released the preimage, but the payment can still
+			// fail, for example if the server reclaims its htlc on
+			// chain. Wait for the final invoice state before the
+			// swap is treated as paid.
+			case invpkg.ContractPendingSettle:
+				s.log.Infof("Swap invoice preimage released, " +
+					"waiting for the payment to settle")
+
 			// Swap invoice was paid, so update server cost balance.
 			case invpkg.ContractSettled:
 				// If invoice settlement and htlc spend happen
@@ -1197,11 +1206,13 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 // anymore: a late payment would give the server the preimage while the client
 // takes back the htlc. lnd's CancelInvoice resolves the race with settlement
 // atomically. It succeeds for an open or already canceled invoice and fails
-// for a settled one, which then blocks the refund. lnd only deletes canceled
-// invoices, so an invoice that it no longer knows can't be settled either,
-// for example one that its garbage collection removed after an earlier
-// cancellation. Any other error leaves the outcome unresolved, so the refund
-// waits for a later attempt.
+// for a settled one, which then blocks the refund. lnd also refuses to cancel
+// an invoice whose preimage it released while the payment is still pending.
+// The refund then waits until the payment either settles, which blocks the
+// refund, or fails. lnd only deletes canceled invoices, so an invoice that it
+// no longer knows can't be settled either, for example one that its garbage
+// collection removed after an earlier cancellation. Any other error leaves
+// the outcome unresolved, so the refund waits for a later attempt.
 func (s *loopInSwap) authorizeRefund(ctx context.Context) (bool, error) {
 	if s.invoiceCanceled {
 		return true, nil
@@ -1212,9 +1223,6 @@ func (s *loopInSwap) authorizeRefund(ctx context.Context) (bool, error) {
 	case err == nil, isInvoiceNotFoundError(err):
 
 	case isInvoiceAlreadySettledError(err):
-		s.log.Infof("Swap invoice settled before the refund, not " +
-			"refunding the htlc")
-
 		// The swap can complete before the invoice update that
 		// reports the paid amount arrives, so take the amount from the
 		// invoice itself. If the lookup fails, retry at the next block
@@ -1229,6 +1237,32 @@ func (s *loopInSwap) authorizeRefund(ctx context.Context) (bool, error) {
 
 			return false, nil
 		}
+
+		// The payment failed after lnd refused the cancellation. A
+		// canceled invoice can't be settled anymore, so the htlc can be
+		// refunded right away.
+		if invoice.State == invpkg.ContractCanceled {
+			s.log.Infof("Swap invoice canceled after its preimage " +
+				"release, refunding the htlc")
+			s.invoiceCanceled = true
+
+			return true, nil
+		}
+
+		// lnd refused the cancellation because it released the
+		// preimage. Until the payment settles, it can still fail, so
+		// neither refund the htlc nor treat the swap as paid. Check
+		// again at the next block.
+		if invoice.State != invpkg.ContractSettled {
+			s.log.Infof("Swap invoice is %v after its preimage "+
+				"release, not refunding the htlc until the "+
+				"payment settles or fails", invoice.State)
+
+			return false, nil
+		}
+
+		s.log.Infof("Swap invoice settled before the refund, not " +
+			"refunding the htlc")
 
 		s.cost.Server = s.AmountRequested -
 			invoice.AmountPaid.ToSatoshis()
@@ -1316,8 +1350,10 @@ func (s *loopInSwap) processHtlcSpend(ctx context.Context,
 		// Now that the timeout tx confirmed, we can safely cancel the
 		// swap invoice. We still need to query the final invoice state.
 		// This is not a hodl invoice, so it may be that the invoice was
-		// already settled. This means that the server didn't succeed in
-		// sweeping the htlc after paying the invoice. An invoice that
+		// already settled, or that lnd released its preimage and the
+		// payment is still pending. This means that the server didn't
+		// succeed in sweeping the htlc after paying the invoice. The
+		// invoice update then reports the final state. An invoice that
 		// lnd no longer knows was canceled before the refund.
 		err := s.lnd.Invoices.CancelInvoice(ctx, s.hash)
 		switch {

@@ -1045,9 +1045,10 @@ func TestLoopInResume(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name    string
-		state   loopdb.SwapState
-		expired bool
+		name          string
+		state         loopdb.SwapState
+		expired       bool
+		pendingSettle bool
 	}{
 		{
 			name:    "initiated",
@@ -1063,6 +1064,12 @@ func TestLoopInResume(t *testing.T) {
 			name:    "htlc published",
 			state:   loopdb.StateHtlcPublished,
 			expired: false,
+		},
+		{
+			name:          "htlc published pending settle",
+			state:         loopdb.StateHtlcPublished,
+			expired:       false,
+			pendingSettle: true,
 		},
 	}
 
@@ -1080,6 +1087,7 @@ func TestLoopInResume(t *testing.T) {
 					testLoopInResume(
 						t, testCase.state,
 						testCase.expired,
+						testCase.pendingSettle,
 						version,
 					)
 				})
@@ -1088,8 +1096,8 @@ func TestLoopInResume(t *testing.T) {
 	}
 }
 
-func testLoopInResume(t *testing.T, state loopdb.SwapState, expired bool,
-	storedVersion loopdb.ProtocolVersion) {
+func testLoopInResume(t *testing.T, state loopdb.SwapState, expired,
+	pendingSettle bool, storedVersion loopdb.ProtocolVersion) {
 
 	defer test.Guard(t)()
 	ctxb := context.Background()
@@ -1234,9 +1242,17 @@ func testLoopInResume(t *testing.T, state loopdb.SwapState, expired bool,
 	// Client starts listening for swap invoice updates.
 	ctx.assertSubscribeInvoice(testPreimage.Hash())
 
+	// If the client stopped while the payment was pending, the first
+	// update after the restart reports the pending payment. The swap
+	// keeps waiting for the final invoice state.
+	amtPaid := btcutil.Amount(49000)
+	if pendingSettle {
+		ctx.updateInvoiceState(amtPaid, invpkg.ContractPendingSettle)
+		ctx.requireNoUpdate(t)
+	}
+
 	// Server has already paid invoice before spending the htlc. Signal
 	// settled.
-	amtPaid := btcutil.Amount(49000)
 	ctx.updateInvoiceState(amtPaid, invpkg.ContractSettled)
 
 	// Swap is expected to move to the state InvoiceSettled
