@@ -23,6 +23,7 @@ import (
 	"github.com/lightningnetwork/lnd/chainntnfs"
 	invpkg "github.com/lightningnetwork/lnd/invoices"
 	"github.com/lightningnetwork/lnd/keychain"
+	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnrpc/invoicesrpc"
 	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
 	"github.com/lightningnetwork/lnd/lntypes"
@@ -80,6 +81,30 @@ func isInvoiceAlreadySettledError(err error) bool {
 	return ok &&
 		rpcStatus.Code() == codes.Unknown &&
 		rpcStatus.Message() == invpkg.ErrInvoiceAlreadySettled.Error()
+}
+
+// collectedAmount returns the amount that the swap invoice collected, which is
+// the value of its settled htlcs. lnd's paid amount can also include htlcs
+// whose outcome is still pending, even for a settled invoice, for example a
+// duplicate htlc that arrived after the settlement. lnd versions without
+// pending settlement settle all accepted htlcs together with the invoice, so
+// there the sum equals the paid amount. If the invoice lists no htlcs, the
+// paid amount amtPaid is returned.
+func collectedAmount(htlcs []lndclient.InvoiceHtlc,
+	amtPaid btcutil.Amount) btcutil.Amount {
+
+	if len(htlcs) == 0 {
+		return amtPaid
+	}
+
+	var collected lnwire.MilliSatoshi
+	for _, htlc := range htlcs {
+		if htlc.State == lnrpc.InvoiceHTLCState_SETTLED {
+			collected += htlc.Amount
+		}
+	}
+
+	return collected.ToSatoshis()
 }
 
 // isInvoiceNotFoundError returns true if the error reports that lnd does not
@@ -1179,8 +1204,10 @@ func (s *loopInSwap) waitForSwapComplete(ctx context.Context,
 				invoiceFinalized = true
 				s.invoiceSettled = true
 				htlcKeyRevealed = s.tryPushHtlcKey(ctx)
-				s.cost.Server = s.AmountRequested -
-					update.AmtPaid
+				collected := collectedAmount(
+					update.Htlcs, update.AmtPaid,
+				)
+				s.cost.Server = s.AmountRequested - collected
 
 			// Canceled invoice has no effect on server cost
 			// balance. The cancellation is final, so the refund
@@ -1264,8 +1291,9 @@ func (s *loopInSwap) authorizeRefund(ctx context.Context) (bool, error) {
 		s.log.Infof("Swap invoice settled before the refund, not " +
 			"refunding the htlc")
 
-		s.cost.Server = s.AmountRequested -
-			invoice.AmountPaid.ToSatoshis()
+		s.cost.Server = s.AmountRequested - collectedAmount(
+			invoice.Htlcs, invoice.AmountPaid.ToSatoshis(),
+		)
 		s.invoiceSettled = true
 		if s.state == loopdb.StateHtlcPublished {
 			s.setState(loopdb.StateInvoiceSettled)
