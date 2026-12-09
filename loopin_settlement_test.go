@@ -263,6 +263,148 @@ func testLoopInRefundGatePendingSettle(t *testing.T,
 	require.Zero(t, e.ctx.server.pushKeyCalls.Load())
 }
 
+// TestCollectedAmount asserts that only settled htlcs count as collected, and
+// that the paid amount is used for an invoice that lists no htlcs.
+func TestCollectedAmount(t *testing.T) {
+	htlc := func(amt lnwire.MilliSatoshi,
+		state lnrpc.InvoiceHTLCState) lndclient.InvoiceHtlc {
+
+		return lndclient.InvoiceHtlc{Amount: amt, State: state}
+	}
+
+	testCases := []struct {
+		name     string
+		htlcs    []lndclient.InvoiceHtlc
+		amtPaid  btcutil.Amount
+		expected btcutil.Amount
+	}{
+		{
+			name:     "no htlcs",
+			amtPaid:  49_000,
+			expected: 49_000,
+		},
+		{
+			name: "settled parts",
+			htlcs: []lndclient.InvoiceHtlc{
+				htlc(30_000_000, lnrpc.InvoiceHTLCState_SETTLED),
+				htlc(19_000_000, lnrpc.InvoiceHTLCState_SETTLED),
+			},
+			amtPaid:  49_000,
+			expected: 49_000,
+		},
+		{
+			name: "pending duplicate",
+			htlcs: []lndclient.InvoiceHtlc{
+				htlc(49_000_000, lnrpc.InvoiceHTLCState_SETTLED),
+				htlc(
+					49_000_000,
+					lnrpc.InvoiceHTLCState_PENDING_SETTLE,
+				),
+			},
+			amtPaid:  98_000,
+			expected: 49_000,
+		},
+		{
+			name: "failed and canceled parts",
+			htlcs: []lndclient.InvoiceHtlc{
+				htlc(30_000_000, lnrpc.InvoiceHTLCState_SETTLED),
+				htlc(19_000_000, lnrpc.InvoiceHTLCState_FAILED),
+				htlc(5_000_000, lnrpc.InvoiceHTLCState_CANCELED),
+				htlc(5_000_000, lnrpc.InvoiceHTLCState_ACCEPTED),
+			},
+			amtPaid:  30_000,
+			expected: 30_000,
+		},
+		{
+			name: "nothing settled",
+			htlcs: []lndclient.InvoiceHtlc{
+				htlc(49_000_000, lnrpc.InvoiceHTLCState_FAILED),
+			},
+			expected: 0,
+		},
+		{
+			name: "msat sum",
+			htlcs: []lndclient.InvoiceHtlc{
+				htlc(500, lnrpc.InvoiceHTLCState_SETTLED),
+				htlc(48_999_500, lnrpc.InvoiceHTLCState_SETTLED),
+			},
+			amtPaid:  49_000,
+			expected: 49_000,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.Equal(t, testCase.expected, collectedAmount(
+				testCase.htlcs, testCase.amtPaid,
+			))
+		})
+	}
+}
+
+// TestLoopInSettledWithPendingDuplicate asserts that the server cost of a swap
+// only counts the settled htlcs of its invoice, not a duplicate htlc that is
+// still pending after the invoice settled.
+func TestLoopInSettledWithPendingDuplicate(t *testing.T) {
+	defer test.Guard(t)()
+
+	e := startExpiringLoopIn(t)
+	amt := e.invoiceAmount(t)
+
+	// lnd's paid amount includes the pending duplicate.
+	update := swapInvoiceUpdate(
+		invpkg.ContractSettled, true,
+		testInvoiceHtlc{amt, lnrpc.InvoiceHTLCState_SETTLED},
+		testInvoiceHtlc{amt, lnrpc.InvoiceHTLCState_PENDING_SETTLE},
+	)
+	require.Equal(t, 2*amt, update.AmtPaid)
+
+	e.ctx.sendInvoiceUpdate(update)
+	e.ctx.store.AssertLoopInState(loopdb.StateInvoiceSettled)
+	e.ctx.assertState(loopdb.StateInvoiceSettled)
+
+	e.spendHtlcWithPreimage(t)
+	e.requireSuccess(t, e.swap.AmountRequested-amt)
+}
+
+// TestLoopInRefundGateSettledWithPendingDuplicate asserts that the server cost
+// that the refund check takes from the settled invoice only counts its
+// settled htlcs.
+func TestLoopInRefundGateSettledWithPendingDuplicate(t *testing.T) {
+	defer test.Guard(t)()
+
+	e := startExpiringLoopIn(t)
+	e.invoices.cancelErrs <- status.Error(
+		codes.Unknown, invpkg.ErrInvoiceAlreadySettled.Error(),
+	)
+
+	invoice, err := e.ctx.lnd.Client.LookupInvoice(
+		context.Background(), e.swap.hash,
+	)
+	require.NoError(t, err)
+	invoice.State = invpkg.ContractSettled
+	invoice.PreimageReleased = true
+	invoice.AmountPaid = 2 * invoice.Amount
+	invoice.Htlcs = []lndclient.InvoiceHtlc{
+		{
+			Amount: invoice.Amount,
+			State:  lnrpc.InvoiceHTLCState_SETTLED,
+		},
+		{
+			Amount: invoice.Amount,
+			State:  lnrpc.InvoiceHTLCState_PENDING_SETTLE,
+		},
+	}
+	e.ctx.lnd.SetInvoice(invoice)
+
+	e.ctx.blockEpochChan <- e.swap.LoopInContract.CltvExpiry
+	e.ctx.store.AssertLoopInState(loopdb.StateInvoiceSettled)
+	e.ctx.assertState(loopdb.StateInvoiceSettled)
+	e.requireNoRefund(t)
+
+	e.requireSuccess(t, e.swap.AmountRequested-invoice.Amount.ToSatoshis())
+}
+
 // TestLoopInRefundGateCanceledAfterRefusal asserts that the expired htlc is
 // refunded at once if lnd refused to cancel the swap invoice because of a
 // pending payment, but the payment failed before the invoice was looked up.
