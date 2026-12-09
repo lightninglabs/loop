@@ -532,6 +532,11 @@ func (f *FSM) handleInvoiceUpdate(update lndclient.InvoiceUpdate) (
 	case invoices.ContractCanceled:
 		// If the invoice was canceled we only log here since we still need
 		// to monitor until the htlc timed out.
+		if update.PreimageReleased {
+			f.logReleasedInvoiceCanceled()
+			return fsm.NoOp, false
+		}
+
 		log.Warnf("invoice for swap hash %v canceled", f.loopIn.SwapHash)
 		return fsm.NoOp, false
 
@@ -544,6 +549,17 @@ func (f *FSM) handleInvoiceUpdate(update lndclient.InvoiceUpdate) (
 
 		return fsm.NoOp, false
 	}
+}
+
+// logReleasedInvoiceCanceled logs that lnd canceled the swap invoice after it
+// had released its preimage. The payment failed, for example because the
+// server reclaimed its htlc on chain, but the server may have learned the
+// preimage. With the signed htlc tx, it can then claim the deposits through the
+// htlc's success path although the swap invoice wasn't paid.
+func (f *FSM) logReleasedInvoiceCanceled() {
+	f.Errorf("swap invoice canceled after its preimage was released. " +
+		"The server may claim the htlc with the preimage although " +
+		"the payment failed")
 }
 
 // selectedDepositConfirmationHeights returns the confirmation heights of the
@@ -1204,6 +1220,10 @@ func (f *FSM) MonitorInvoiceAndHtlcTxAction(ctx context.Context,
 	invoiceCanceledForNonPayment := invoice.State == invoices.ContractCanceled
 	htlcConfirmed := false
 	if invoiceCanceledForNonPayment {
+		if invoice.PreimageReleased {
+			f.logReleasedInvoiceCanceled()
+		}
+
 		// If the invoice was canceled previously we end our
 		// subscription to invoice updates.
 		cancelInvoiceSubscription()
