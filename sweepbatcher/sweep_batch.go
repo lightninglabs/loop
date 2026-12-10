@@ -849,6 +849,32 @@ func (b *batch) sweepExists(outpoint wire.OutPoint) bool {
 	return ok
 }
 
+// greedyFeeDetails returns the fee details of the batch for the greedy batch
+// selection, and false if the batch can't take another sweep because it is
+// full or shutting down. It reads the batch from its event loop, because the
+// batch updates its sweeps and fee rate there while it publishes.
+func (b *batch) greedyFeeDetails() (feeDetails, bool, error) {
+	done, err := b.scheduleNextCall()
+	defer done()
+	if err != nil {
+		return feeDetails{}, false, nil
+	}
+
+	// Enforce MaxSweepsPerBatch. If there are already too many sweeps in
+	// the batch, do not add another sweep to prevent the tx from becoming
+	// non-standard.
+	if len(b.sweeps) >= MaxSweepsPerBatch {
+		return feeDetails{}, false, nil
+	}
+
+	details, err := estimateBatchWeight(b)
+	if err != nil {
+		return feeDetails{}, false, err
+	}
+
+	return details, true, nil
+}
+
 // Wait waits for the batch to gracefully stop.
 func (b *batch) Wait() {
 	b.Infof("Stopping")
