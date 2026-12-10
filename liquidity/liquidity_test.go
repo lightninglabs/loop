@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ import (
 	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
 	"github.com/lightningnetwork/lnd/lnwire"
 	"github.com/lightningnetwork/lnd/routing/route"
+	"github.com/lightningnetwork/lnd/ticker"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -481,6 +485,219 @@ func TestRestoreParamsWrongNetworkDestAddr(t *testing.T) {
 	req, err = manager.loadParams(ctx)
 	require.NoError(t, err)
 	require.Empty(t, req.AutoloopDestAddress)
+}
+
+// restoreTestTimeout bounds the waits in the param restore tests.
+const restoreTestTimeout = 5 * time.Second
+
+// startRestoreTest saves params with AutoMaxInFlight 3 and starts Run with a
+// server that refuses the first terms request only. It returns once that
+// request was refused, together with the ticker and Run's result.
+func startRestoreTest(t *testing.T, ctx context.Context) (*Manager,
+	*ticker.Force, chan error) {
+
+	var (
+		paramsMu    sync.Mutex
+		paramsBytes []byte
+	)
+	cfg, _ := newTestConfig()
+	cfg.FetchLiquidityParams = func(context.Context) ([]byte, error) {
+		paramsMu.Lock()
+		defer paramsMu.Unlock()
+
+		return paramsBytes, nil
+	}
+	cfg.PutLiquidityParams = func(_ context.Context, data []byte) error {
+		paramsMu.Lock()
+		defer paramsMu.Unlock()
+
+		paramsBytes = data
+
+		return nil
+	}
+
+	forceTicker := ticker.NewForce(DefaultAutoloopTicker)
+	cfg.AutoloopTicker = forceTicker
+
+	errTerms := errors.New("terms unavailable")
+	termsRefused := make(chan struct{})
+	var termsCalls atomic.Int32
+	cfg.Restrictions = func(context.Context, swap.Type, string) (
+		*Restrictions, error) {
+
+		if termsCalls.Add(1) == 1 {
+			close(termsRefused)
+
+			return nil, errTerms
+		}
+
+		return testRestrictions, nil
+	}
+
+	manager := NewManager(cfg)
+
+	req, err := ParametersToRpc(defaultParameters)
+	require.NoError(t, err)
+	req.AutoMaxInFlight = 3
+	require.NoError(t, manager.saveParams(ctx, req))
+
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- manager.Run(ctx)
+	}()
+
+	select {
+	case <-termsRefused:
+	case <-time.After(restoreTestTimeout):
+		t.Fatal("terms not requested")
+	}
+
+	return manager, forceTicker, runErr
+}
+
+// tick feeds a tick to Run, failing the test if Run returned.
+func tick(t *testing.T, forceTicker *ticker.Force, runErr chan error) {
+	select {
+	case forceTicker.Force <- testTime:
+	case err := <-runErr:
+		t.Fatalf("run returned: %v", err)
+	case <-time.After(restoreTestTimeout):
+		t.Fatal("tick not read")
+	}
+}
+
+// TestRunRetriesRestoreParams verifies that Run keeps running when the
+// server's terms are unavailable while the saved params are restored, and
+// restores them on a later tick. Returning the error would shut down loopd.
+// Until then, the saved params are reported instead of the defaults.
+func TestRunRetriesRestoreParams(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	manager, forceTicker, runErr := startRestoreTest(t, ctx)
+	require.Equal(t, defaultParameters, manager.GetParameters())
+
+	pending, err := manager.PendingParameters(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, pending)
+	require.EqualValues(t, 3, pending.AutoMaxInFlight)
+
+	// The tick restores the saved params.
+	tick(t, forceTicker, runErr)
+	require.Eventually(t, manager.restored.Load, restoreTestTimeout,
+		10*time.Millisecond)
+	require.Equal(t, 3, manager.GetParameters().MaxAutoInFlight)
+
+	pending, err = manager.PendingParameters(ctx)
+	require.NoError(t, err)
+	require.Nil(t, pending)
+
+	cancel()
+	require.ErrorIs(t, <-runErr, context.Canceled)
+}
+
+// TestSetParametersWhileRestorePending verifies that params set while the
+// saved ones are not restored yet replace them, and that a later restore
+// does not overwrite them.
+func TestSetParametersWhileRestorePending(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	manager, forceTicker, runErr := startRestoreTest(t, ctx)
+
+	req, err := ParametersToRpc(defaultParameters)
+	require.NoError(t, err)
+	req.AutoMaxInFlight = 5
+	require.NoError(t, manager.SetParameters(ctx, req))
+
+	pending, err := manager.PendingParameters(ctx)
+	require.NoError(t, err)
+	require.Nil(t, pending)
+
+	// Run reads the second tick only after it handled the first.
+	tick(t, forceTicker, runErr)
+	tick(t, forceTicker, runErr)
+	require.Equal(t, 5, manager.GetParameters().MaxAutoInFlight)
+
+	saved, err := manager.loadParams(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 5, saved.AutoMaxInFlight)
+
+	cancel()
+	require.ErrorIs(t, <-runErr, context.Canceled)
+}
+
+// TestPendingParametersDuringRestore verifies that the saved params can be
+// read while a restore waits for the server's terms.
+func TestPendingParametersDuringRestore(t *testing.T) {
+	ctx := t.Context()
+
+	var (
+		paramsMu    sync.Mutex
+		paramsBytes []byte
+	)
+	cfg, _ := newTestConfig()
+	cfg.FetchLiquidityParams = func(context.Context) ([]byte, error) {
+		paramsMu.Lock()
+		defer paramsMu.Unlock()
+
+		return paramsBytes, nil
+	}
+	cfg.PutLiquidityParams = func(_ context.Context, data []byte) error {
+		paramsMu.Lock()
+		defer paramsMu.Unlock()
+
+		paramsBytes = data
+
+		return nil
+	}
+
+	// The terms request stalls until released.
+	termsRequested := make(chan struct{})
+	release := make(chan struct{})
+	cfg.Restrictions = func(context.Context, swap.Type, string) (
+		*Restrictions, error) {
+
+		close(termsRequested)
+		<-release
+
+		return testRestrictions, nil
+	}
+
+	manager := NewManager(cfg)
+
+	req, err := ParametersToRpc(defaultParameters)
+	require.NoError(t, err)
+	req.AutoMaxInFlight = 3
+	require.NoError(t, manager.saveParams(ctx, req))
+
+	restored := make(chan bool, 1)
+	go func() {
+		restored <- manager.tryRestoreParams(ctx)
+	}()
+	<-termsRequested
+
+	pending := make(chan *clientrpc.LiquidityParameters, 1)
+	go func() {
+		params, err := manager.PendingParameters(ctx)
+		if err != nil {
+			params = nil
+		}
+		pending <- params
+	}()
+
+	select {
+	case params := <-pending:
+		require.NotNil(t, params)
+		require.EqualValues(t, 3, params.AutoMaxInFlight)
+
+	case <-time.After(restoreTestTimeout):
+		t.Fatal("read waited for the restore")
+	}
+
+	close(release)
+	require.True(t, <-restored)
+	require.Equal(t, 3, manager.GetParameters().MaxAutoInFlight)
 }
 
 // TestStaticAddressAutoloopRequiresExperimental verifies that static-address

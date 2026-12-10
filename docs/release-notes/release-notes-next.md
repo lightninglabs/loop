@@ -15,6 +15,12 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   until the sweep confirmed. Its worst-case fees still count against the
   budget until it completes.
 
+* loopd no longer stops at startup when the server's terms are unavailable
+  while it restores the saved autoloop parameters. It logs the error and
+  retries on each autoloop tick; autoloop stays off until the parameters are
+  restored. Until then, `loop getparams` shows the saved parameters, and
+  parameters set with `loop setparams` replace them.
+
 * `loop static in --fast` now requires a change output. If the swap spends
   the full value of the selected deposits, the CLI reports
   `--fast requires a change output` before prompting for confirmation.
