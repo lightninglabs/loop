@@ -296,7 +296,7 @@ func testSweepBatcherBatchCreation(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -343,7 +343,7 @@ func testSweepBatcherBatchCreation(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -389,7 +389,7 @@ func testSweepBatcherBatchCreation(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 1,
 			AmountRequested: 3333,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2290,7 +2290,7 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2318,7 +2318,7 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2349,7 +2349,7 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 3333,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2638,7 +2638,7 @@ func testSweepBatcherNonWalletAddr(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2685,7 +2685,7 @@ func testSweepBatcherNonWalletAddr(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2731,7 +2731,7 @@ func testSweepBatcherNonWalletAddr(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2858,7 +2858,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2885,7 +2885,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2915,7 +2915,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 3,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 3,
 			AmountRequested: 3333,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2946,7 +2946,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap4 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 1,
 			AmountRequested: 444,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2976,7 +2976,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap5 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 5,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 5,
 			AmountRequested: 555,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -3006,7 +3006,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap6 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 6,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 6,
 			AmountRequested: 666,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -3421,8 +3421,8 @@ func testHandleSweepTwice(t *testing.T, backend testStore,
 	// Wait for the batcher to be initialized.
 	<-batcher.initDone
 
-	const shortCltv = 111
-	const longCltv = 111 + defaultMaxTimeoutDistance + 6
+	const shortCltv = 1111
+	const longCltv = 1111 + defaultMaxTimeoutDistance + 6
 
 	// Create two sweep requests with CltvExpiry distant from each other
 	// to go assigned to separate batches.
@@ -4277,7 +4277,7 @@ func testSweepBatcherCloseDuringAdding(t *testing.T, store testStore,
 		// Create a swap contract.
 		swap := &loopdb.LoopOutContract{
 			SwapContract: loopdb.SwapContract{
-				CltvExpiry:      111,
+				CltvExpiry:      1111,
 				AmountRequested: 1111,
 
 				// Make preimage unique to pass SQL constraints.
@@ -5150,7 +5150,7 @@ func testWithMixedBatch(t *testing.T, store testStore,
 		sweepInfo := &SweepInfo{
 			Preimage:               preimages[i],
 			ConfTarget:             confTarget,
-			Timeout:                111,
+			Timeout:                1111,
 			SwapInvoicePaymentAddr: *swapPaymentAddr,
 			ProtocolVersion:        loopdb.ProtocolVersionMuSig2,
 			HTLCKeys:               htlcKeys,
@@ -5323,7 +5323,7 @@ func testWithMixedBatchCustom(t *testing.T, store testStore,
 			NonCoopHint: nonCoopHints[i],
 
 			ConfTarget:             confTarget,
-			Timeout:                111,
+			Timeout:                1111,
 			SwapInvoicePaymentAddr: *swapPaymentAddr,
 			ProtocolVersion:        loopdb.ProtocolVersionMuSig2,
 			HTLCKeys:               htlcKeys,
@@ -5651,7 +5651,7 @@ func testFeeRateGrows(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -5717,7 +5717,7 @@ func testFeeRateGrows(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,

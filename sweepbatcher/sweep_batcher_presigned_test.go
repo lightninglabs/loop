@@ -1948,7 +1948,7 @@ func testPresigned_presigned_and_regular_sweeps(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -1989,7 +1989,7 @@ func testPresigned_presigned_and_regular_sweeps(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 2_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2052,7 +2052,7 @@ func testPresigned_presigned_and_regular_sweeps(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 4_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2084,7 +2084,7 @@ func testPresigned_presigned_and_regular_sweeps(t *testing.T, store testStore,
 
 	swap4 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 3_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
