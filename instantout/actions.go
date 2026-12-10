@@ -437,6 +437,8 @@ func (f *FSM) BuildHTLCAction(ctx context.Context,
 // sweepless sweep transaction and sends the signatures to the server. Finally,
 // it publishes the sweepless sweep transaction. If any of the steps after
 // pushing the preimage fail, the htlc timeout transaction will be published.
+// On recovery the same happens for a failure before the push, because the
+// preimage may already be with the server.
 func (f *FSM) PushPreimageAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
 
@@ -444,7 +446,8 @@ func (f *FSM) PushPreimageAction(ctx context.Context,
 	// reservation timeout is now close. Fall back to the already finalized
 	// HTLC instead of revealing the preimage without enough time to publish
 	// that safety transaction.
-	if _, ok := eventCtx.(*RecoverInstantOutCtx); ok {
+	_, recovering := eventCtx.(*RecoverInstantOutCtx)
+	if recovering {
 		info, err := f.cfg.LndClient.GetInfo(ctx)
 		if err != nil {
 			f.LastActionError = fmt.Errorf(
@@ -480,12 +483,25 @@ func (f *FSM) PushPreimageAction(ctx context.Context,
 		}
 	}
 
+	// The PushPreimage state is stored before this action runs, so on
+	// recovery the preimage may already be with the server. A failure
+	// before the push must then fall back to the htlc instead of
+	// unlocking the reservations and failing the swap.
+	handlePrePushError := func(err error) fsm.EventType {
+		if recovering {
+			f.LastActionError = err
+			return OnErrorPublishHtlc
+		}
+
+		return f.handleErrorAndUnlockReservations(ctx, err)
+	}
+
 	// First we'll create the musig2 context.
 	coopSessions, coopClientNonces, err := f.InstantOut.createMusig2Session(
 		ctx, f.cfg.Signer,
 	)
 	if err != nil {
-		return f.handleErrorAndUnlockReservations(ctx, err)
+		return handlePrePushError(err)
 	}
 
 	f.sweeplessSweepSessions = coopSessions
@@ -502,12 +518,12 @@ func (f *FSM) PushPreimageAction(ctx context.Context,
 	// Get the feerate for the coop sweep.
 	feeRate, err := f.cfg.Wallet.EstimateFeeRate(ctx, normalConfTarget)
 	if err != nil {
-		return f.handleErrorAndUnlockReservations(ctx, err)
+		return handlePrePushError(err)
 	}
 
 	minRelayFee, err := f.cfg.Wallet.MinRelayFee(ctx)
 	if err != nil {
-		return f.handleErrorAndUnlockReservations(ctx, err)
+		return handlePrePushError(err)
 	}
 
 	pushPreImageRes, err := f.cfg.InstantOutClient.PushPreimage(
