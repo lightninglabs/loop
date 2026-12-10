@@ -51,6 +51,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   htlc transaction again and waits for it to confirm before it publishes the
   htlc sweep.
 
+* An instant out that recovers in the preimage push step now falls back to
+  the htlc transaction if a step before the push fails, instead of failing
+  the swap.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
