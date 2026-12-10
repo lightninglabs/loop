@@ -133,6 +133,20 @@ func (b *batch) getOrderedSweeps(ctx context.Context) ([]sweep, error) {
 	}
 	dbSweeps = filterDbSweeps(b.cfg.skippedTxns, dbSweeps)
 
+	// Skip the sweeps that purgeTimedOutSweeps removed, but that are not
+	// yet stored with their new batch.
+	kept := dbSweeps[:0]
+	for _, dbSweep := range dbSweeps {
+		_, purged := b.purgedOutpoints[dbSweep.Outpoint]
+		_, has := utxo2sweep[dbSweep.Outpoint]
+		if purged && !has {
+			continue
+		}
+
+		kept = append(kept, dbSweep)
+	}
+	dbSweeps = kept
+
 	if len(dbSweeps) != len(utxo2sweep) {
 		return nil, fmt.Errorf("FetchBatchSweeps(%d) returned %d "+
 			"sweeps, len(b.sweeps) is %d", b.id, len(dbSweeps),
