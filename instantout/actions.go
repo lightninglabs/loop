@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 
 	btcaddr "github.com/btcsuite/btcd/address/v2"
@@ -18,6 +19,7 @@ import (
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/swap"
 	"github.com/lightninglabs/loop/swapserverrpc"
+	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
 	"github.com/lightningnetwork/lnd/lntypes"
@@ -655,9 +657,20 @@ func (f *FSM) PublishHtlcAction(ctx context.Context,
 	}
 }
 
-// PublishHtlcSweepAction publishes the htlc sweep transaction.
+// PublishHtlcSweepAction republishes the htlc transaction, waits for it to
+// confirm and publishes the htlc sweep transaction.
 func (f *FSM) PublishHtlcSweepAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
+
+	// Republish the htlc tx first. Recovery from FailedHtlcSweep enters
+	// this state even if the htlc tx itself never made it on chain, and no
+	// other state publishes it again.
+	if f.InstantOut.finalizedHtlcTx != nil {
+		err := f.publishHtlcAndWaitForConf(ctx)
+		if err != nil {
+			return f.HandleError(err)
+		}
+	}
 
 	// Create a feerate that will confirm the htlc quickly.
 	feeRate, err := f.cfg.Wallet.EstimateFeeRate(ctx, urgentConfTarget)
@@ -691,6 +704,120 @@ func (f *FSM) PublishHtlcSweepAction(ctx context.Context,
 	f.InstantOut.SweepTxHash = &sweepTxHash
 
 	return OnHtlcSweepPublished
+}
+
+// publishHtlcAndWaitForConf publishes the htlc tx and waits for it to
+// confirm. The sweep has a relative timelock of one block, so it is only
+// final once the htlc tx confirmed. The wait also picks up the htlc tx if the
+// server published it. After PublishHtlc the htlc tx already confirmed, so
+// this returns at once.
+func (f *FSM) publishHtlcAndWaitForConf(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+
+	htlcTx := f.InstantOut.finalizedHtlcTx
+	htlcHash := htlcTx.TxHash()
+
+	// We publish even if CltvExpiry is close or passed. The stored state
+	// can't tell whether the preimage was already pushed, so publishing
+	// the htlc and sweeping it is the safe default.
+	label := fmt.Sprintf("htlc-%v", f.InstantOut.swapPreimage.Hash())
+	publish := func() {
+		err := f.cfg.Wallet.PublishTransaction(ctx, htlcTx, label)
+		if err != nil {
+			f.Errorf("unable to publish htlc tx: %v", err)
+		}
+	}
+	publish()
+
+	confChan, confErrChan, err := f.cfg.ChainNotifier.
+		RegisterConfirmationsNtfn(
+			ctx, &htlcHash, htlcTx.TxOut[0].PkScript,
+			1, f.InstantOut.initiationHeight,
+		)
+	if err != nil {
+		return err
+	}
+
+	blockChan, blockErrChan, err := f.cfg.ChainNotifier.
+		RegisterBlockEpochNtfn(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Watch every reservation output the htlc tx spends. If another tx,
+	// such as the sweepless sweep, spends one of them, the htlc tx can
+	// never confirm.
+	inputs, err := f.InstantOut.getInputReservations()
+	if err != nil {
+		return err
+	}
+
+	spendChan := make(chan *chainntnfs.SpendDetail)
+	spendErrChan := make(chan error)
+	for _, in := range inputs {
+		inSpendChan, inErrChan, err := f.cfg.ChainNotifier.
+			RegisterSpendNtfn(
+				ctx, &in.Outpoint, in.PkScript,
+				f.InstantOut.initiationHeight,
+			)
+		if err != nil {
+			return err
+		}
+
+		wg.Go(func() {
+			select {
+			case spend := <-inSpendChan:
+				select {
+				case spendChan <- spend:
+				case <-ctx.Done():
+				}
+
+			case err := <-inErrChan:
+				select {
+				case spendErrChan <- err:
+				case <-ctx.Done():
+				}
+
+			case <-ctx.Done():
+			}
+		})
+	}
+
+	for {
+		select {
+		case <-confChan:
+			return nil
+
+		// lnd does not keep a tx it rejected, for example for a too
+		// low fee, so publish again on every block until it confirms.
+		case <-blockChan:
+			publish()
+
+		// A spend by the htlc tx itself means it is about to confirm.
+		case spend := <-spendChan:
+			if *spend.SpenderTxHash != htlcHash {
+				return fmt.Errorf("reservation output %v "+
+					"spent by tx %v, not by the htlc tx",
+					spend.SpentOutPoint,
+					spend.SpenderTxHash)
+			}
+
+		case err := <-confErrChan:
+			return err
+
+		case err := <-blockErrChan:
+			return err
+
+		case err := <-spendErrChan:
+			return err
+
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // WaitForHtlcSweepConfirmedAction waits for the htlc sweep transaction to be

@@ -47,6 +47,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   asset witness before declaring it, recognize annex spends, and report a
   reorg during outcome verification as retryable.
 
+* An instant out that recovers after a failed htlc publish now publishes the
+  htlc transaction again and waits for it to confirm before it publishes the
+  htlc sweep.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
