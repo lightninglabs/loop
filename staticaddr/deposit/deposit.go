@@ -138,9 +138,13 @@ func (d *Deposit) IsInFinalState() bool {
 // isInFinalStateNoLock returns true if the deposit is final without acquiring
 // the deposit lock.
 func (d *Deposit) isInFinalStateNoLock() bool {
-	return d.state == Expired || d.state == Withdrawn ||
-		d.state == LoopedIn || d.state == HtlcTimeoutSwept ||
-		d.state == ChannelPublished
+	return isFinalState(d.state)
+}
+
+// isFinalState returns true if a deposit in the given state is final.
+func isFinalState(state fsm.StateType) bool {
+	return state == Expired || state == Withdrawn || state == LoopedIn ||
+		state == HtlcTimeoutSwept || state == ChannelPublished
 }
 
 func (d *Deposit) IsExpired(currentHeight, expiry uint32) bool {
