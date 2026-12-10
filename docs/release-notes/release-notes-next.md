@@ -34,6 +34,8 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### Maintenance
 
+* Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.
+
 * Log swap state machine action failures at warning level and include the
   state name. A static address loop-in that fails during initiation reports
   the cause once in the daemon log. Cleanup of an unstored swap no longer
