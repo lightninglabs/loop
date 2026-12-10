@@ -107,6 +107,7 @@ func (c *ChainReader) Observe(ctx context.Context, outpoint wire.OutPoint,
 		return result, ErrChainNotReady
 	}
 	result.Height = info.BlockHeight
+	result.pkScript = output.PkScript
 
 	// Like Instant Out, readiness means no spend is known. This does not
 	// wait for an acknowledgement that LND's historical scan has finished.
@@ -131,8 +132,8 @@ func (c *ChainReader) Observe(ctx context.Context, outpoint wire.OutPoint,
 }
 
 // WaitForChange watches a verified reservation for a spend or a new block.
-// The manager bounds the call and restores it through OnRecover. Unlike a
-// nonblocking poll, this also receives delayed historical spend notifications.
+// The action keeps this subscription until it wakes or a command interrupts it.
+// A delayed historical spend is delivered through the same subscription.
 func (c *ChainReader) WaitForChange(ctx context.Context, point wire.OutPoint,
 	script []byte, hint uint32, status FundingStatus) (FundingStatus,
 	error) {
@@ -155,6 +156,7 @@ func (c *ChainReader) WaitForChange(ctx context.Context, point wire.OutPoint,
 	if err != nil {
 		return status, err
 	}
+	initialEpoch := true
 	for {
 		select {
 		case spend, ok := <-spends:
@@ -172,7 +174,8 @@ func (c *ChainReader) WaitForChange(ctx context.Context, point wire.OutPoint,
 			}
 			// LND first reports the current tip. Keep watching rather
 			// than ending every subscription on that initial snapshot.
-			if uint32(height) <= status.Height {
+			if initialEpoch && uint32(height) == status.Height {
+				initialEpoch = false
 				continue
 			}
 			info, err := c.Node.GetInfo(ctx)

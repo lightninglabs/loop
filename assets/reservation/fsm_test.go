@@ -355,6 +355,18 @@ func (h *clientHarness) Verify(context.Context, *Reservation, []byte) (
 	return h.status, nil
 }
 
+func (h *clientHarness) WaitForPayment(ctx context.Context, _ *btcec.PublicKey,
+	_ lntypes.Hash) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (h *clientHarness) WaitForChange(ctx context.Context, _ *Reservation,
+	status FundingStatus) (FundingStatus, error) {
+	<-ctx.Done()
+	return status, ctx.Err()
+}
+
 func (h *clientHarness) Inspect(context.Context, *Reservation) (
 	FundingStatus, error) {
 

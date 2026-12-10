@@ -61,6 +61,9 @@ type Payments interface {
 	// must return a different error. Lookup never sends a payment.
 	Lookup(context.Context, *btcec.PublicKey, lntypes.Hash) (*lnrpc.Payment, error)
 
+	// WaitForPayment waits for a terminal update on the original paying node.
+	WaitForPayment(context.Context, *btcec.PublicKey, lntypes.Hash) error
+
 	// Pay sends the saved request through the saved paying node. A nil
 	// error does not confirm settlement; an error does not prove that
 	// nothing was sent. The caller must use Lookup to resolve the outcome
@@ -74,6 +77,7 @@ type FundingStatus struct {
 	Height             uint32
 	ConfirmationHeight uint32
 	Spent              bool
+	pkScript           []byte
 }
 
 // ReservationVerifier uses tapd and the shared deposit kit. Verify checks full
@@ -99,11 +103,13 @@ type ReservationVerifier interface {
 	Verify(context.Context, *Reservation, []byte) (FundingStatus, error)
 
 	// Inspect rechecks the saved proof and observes funding confirmations
-	// and spends through the local chain backend. It may wait for a new
-	// block or spend until the context ends. The confirmation height stays
+	// and spends through the local chain backend. The confirmation height stays
 	// anchored to the funding transaction so that recovery cannot extend
 	// the reservation's lifetime.
 	Inspect(context.Context, *Reservation) (FundingStatus, error)
+
+	// WaitForChange watches a locally verified output for a spend or block.
+	WaitForChange(context.Context, *Reservation, FundingStatus) (FundingStatus, error)
 }
 
 // Config provides the client's purchase services. Node adapters and daemon

@@ -182,14 +182,13 @@ func (w *WalletVerifier) Inspect(ctx context.Context,
 		return status, ErrInvalidReservation
 	}
 	output := terminal.AnchorTx.TxOut[point.Index]
-	status, err = w.Chain.Observe(ctx, point, output, r.ConfirmationHeight)
-	if err != nil || status.Spent {
-		return status, err
-	}
-	lifetime, err := r.Terms.Lifetime(status.ConfirmationHeight)
-	if err != nil || status.Height >= lifetime.TimeoutHeight {
-		return status, err
-	}
-	return w.Chain.WaitForChange(ctx, point, output.PkScript,
+	return w.Chain.Observe(ctx, point, output, r.ConfirmationHeight)
+}
+
+// WaitForChange uses the script and height already checked by Verify or Inspect.
+func (w *WalletVerifier) WaitForChange(ctx context.Context, r *Reservation,
+	status FundingStatus) (FundingStatus, error) {
+
+	return w.Chain.WaitForChange(ctx, *r.FundingOutpoint, status.pkScript,
 		status.ConfirmationHeight, status)
 }

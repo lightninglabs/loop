@@ -835,7 +835,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 						d.lnd.ChainParams,
 					),
 				},
-				PollInterval:          time.Second,
+				RetryInterval:         time.Second,
 				CallTimeout:           time.Minute,
 				MaxActiveReservations: 100,
 			},

@@ -505,6 +505,21 @@ func (p *LndPayments) checkRequest(ctx context.Context,
 func (p *LndPayments) Lookup(ctx context.Context, node *btcec.PublicKey,
 	hash lntypes.Hash) (*lnrpc.Payment, error) {
 
+	return p.trackPayment(ctx, node, hash, false)
+}
+
+// WaitForPayment subscribes by hash. On reconnect LND replays the current
+// terminal result even if the payment resolved while Loop was offline.
+func (p *LndPayments) WaitForPayment(ctx context.Context, node *btcec.PublicKey,
+	hash lntypes.Hash) error {
+
+	_, err := p.trackPayment(ctx, node, hash, true)
+	return err
+}
+
+func (p *LndPayments) trackPayment(ctx context.Context, node *btcec.PublicKey,
+	hash lntypes.Hash, terminalOnly bool) (*lnrpc.Payment, error) {
+
 	if node == nil || hash == (lntypes.Hash{}) {
 		return nil, errors.New("missing saved payment identity")
 	}
@@ -514,7 +529,8 @@ func (p *LndPayments) Lookup(ctx context.Context, node *btcec.PublicKey,
 	rpcCtx, _, router := p.cfg.Router.RawClientWithMacAuth(ctx)
 	stream, err := router.TrackPaymentV2(rpcCtx,
 		&routerrpc.TrackPaymentRequest{
-			PaymentHash: hash[:],
+			PaymentHash:       hash[:],
+			NoInflightUpdates: terminalOnly,
 		},
 	)
 	if err == nil {

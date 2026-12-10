@@ -2,15 +2,18 @@ package reservation
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/lightninglabs/loop/fsm"
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightningnetwork/lnd/clock"
 	"github.com/lightningnetwork/lnd/keychain"
+	"github.com/lightningnetwork/lnd/lntypes"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +23,7 @@ func startClientManager(t *testing.T, cfg *Config,
 	t.Helper()
 	m, err := NewManager(ManagerConfig{
 		FSM:                   cfg,
-		PollInterval:          10 * time.Millisecond,
+		RetryInterval:         10 * time.Millisecond,
 		CallTimeout:           5 * time.Second,
 		MaxActiveReservations: maxActiveReservations,
 	})
@@ -350,7 +353,7 @@ func TestClientManagerCancelsCreation(t *testing.T) {
 
 			m, err := NewManager(ManagerConfig{
 				FSM:                   h.cfg,
-				PollInterval:          time.Hour,
+				RetryInterval:         time.Hour,
 				CallTimeout:           5 * time.Second,
 				MaxActiveReservations: 1,
 			})
@@ -406,4 +409,71 @@ func TestClientManagerCancelsCreation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// watchedPrepay lets the test disconnect a live subscription or deliver a
+// settlement while the client is idle.
+type watchedPrepay struct {
+	Payments
+	listening chan struct{}
+	updates   chan error
+}
+
+func (p *watchedPrepay) WaitForPayment(ctx context.Context, _ *btcec.PublicKey,
+	_ lntypes.Hash) error {
+
+	select {
+	case p.listening <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err := <-p.updates:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestClientPrepayReconnect(t *testing.T) {
+	h := newClientHarness(t)
+	h.event(OnRecover, nil)
+	h.approve()
+	h.state(PayPrepay)
+	p := &watchedPrepay{
+		Payments: h, listening: make(chan struct{}), updates: make(chan error),
+	}
+	h.cfg.Payments = p
+	m, stop := startClientManager(t, h.cfg, 1)
+	waitForStream := func() {
+		t.Helper()
+		select {
+		case <-p.listening:
+		case <-time.After(2 * time.Second):
+			t.Fatal("payment subscription did not start")
+		}
+	}
+	waitForStream()
+	reads := h.lookups
+	require.Never(t, func() bool {
+		select {
+		case <-p.listening:
+			return true
+		default:
+			return false
+		}
+	}, 50*time.Millisecond, time.Millisecond)
+	require.Equal(t, reads, h.lookups)
+
+	p.updates <- errors.New("router disconnected")
+	waitForStream()
+	require.Greater(t, h.lookups, reads)
+	h.settle()
+	p.updates <- nil
+	require.Eventually(t, func() bool {
+		r, err := m.Get(t.Context(), h.id)
+		return err == nil && r.State == WaitForDelivery
+	}, time.Second, time.Millisecond)
+	stop()
+	require.Equal(t, 1, h.sends)
 }

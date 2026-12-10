@@ -345,6 +345,19 @@ func TestProbeStreamsLiveRoutes(t *testing.T) {
 	}
 }
 
+func TestWaitForTerminalPrepay(t *testing.T) {
+	p, r, _, router := newPaymentTest(t)
+	hash := lntypes.Hash{8}
+	router.trackErr = nil
+	router.result = &lnrpc.Payment{
+		PaymentHash: hash.String(), Status: lnrpc.Payment_SUCCEEDED,
+	}
+	require.NoError(t, p.WaitForPayment(t.Context(), r.ClientKey.PubKey, hash))
+	require.Len(t, router.tracks, 1)
+	require.True(t, router.tracks[0].NoInflightUpdates)
+	require.Equal(t, hash[:], router.tracks[0].PaymentHash)
+}
+
 func TestPaymentLookupRequiresSavedNode(t *testing.T) {
 	p, r, node, router := newPaymentTest(t)
 	hash := lntypes.Hash{8}

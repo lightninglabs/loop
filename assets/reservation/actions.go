@@ -406,6 +406,19 @@ func (f *FSM) AwaitApprovalAction(_ context.Context,
 
 	// Recovery alone is not consent to pay. Wait for explicit approval.
 	if f.event != OnApprove {
+		expiry := time.Unix(f.reservation.Quote.ExpiresAt, 0)
+		f.wait = func(ctx context.Context) error {
+			deadline := f.cfg.Clock.TickAfter(expiry.Sub(f.cfg.Clock.Now()))
+			if !f.cfg.Clock.Now().Before(expiry) {
+				return nil
+			}
+			select {
+			case <-deadline:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		return fsm.NoOp
 	}
 
@@ -501,6 +514,9 @@ func (f *FSM) PayPrepayAction(ctx context.Context,
 	// Only confirmed absence on the saved paying node permits a send.
 	// In-flight payments and lookup errors must wait for another lookup.
 	if !errors.Is(err, ErrPaymentNotFound) {
+		if err == nil {
+			f.waitForPrepay()
+		}
 		return f.stayInState(err)
 	}
 	// No payment was found. Cancel the prepay if its quote is now missing
@@ -533,7 +549,17 @@ func (f *FSM) PayPrepayAction(ctx context.Context,
 
 	// A send reply does not establish settlement. Stay here and look up
 	// the payment on the next attempt, whether Pay returns an error or nil.
+	if payErr == nil {
+		f.waitForPrepay()
+	}
 	return f.stayInState(payErr)
+}
+
+func (f *FSM) waitForPrepay() {
+	r := f.reservation
+	f.wait = func(ctx context.Context) error {
+		return f.cfg.Payments.WaitForPayment(ctx, r.PayingNodeKey, r.PaymentHash)
+	}
 }
 
 // WaitForDeliveryAction retrieves delivery facts but never trusts server Ready
@@ -695,6 +721,12 @@ func (f *FSM) VerifyReservationAction(ctx context.Context,
 		return f.stayInState(err)
 	}
 	if err := f.checkChain(status); err != nil {
+		if !status.Spent && status.ConfirmationHeight > 0 &&
+			status.Height >= status.ConfirmationHeight &&
+			status.Height-status.ConfirmationHeight+1 < r.RequiredConfirmations {
+
+			f.watchOutput(status)
+		}
 		return f.stayInState(err)
 	}
 	f.readyVerified = true
@@ -787,8 +819,28 @@ func (f *FSM) ReadyAction(ctx context.Context,
 	lifetime, _ := f.reservation.Terms.Lifetime(
 		f.reservation.ConfirmationHeight,
 	)
-	// Finish watching once no swap can start.
-	return f.checkLifetime(status, lifetime, fsm.NoOp)
+	// A historical spend may arrive only after registration. Preserve that
+	// notification across the wake-up and recheck the anchor before use.
+	if f.spend != nil {
+		spend := *f.spend
+		f.spend = nil
+		return f.checkLifetime(spend, lifetime, fsm.NoOp)
+	}
+	event := f.checkLifetime(status, lifetime, fsm.NoOp)
+	if event == fsm.NoOp {
+		f.watchOutput(status)
+	}
+	return event
+}
+
+func (f *FSM) watchOutput(status FundingStatus) {
+	f.wait = func(ctx context.Context) error {
+		update, err := f.cfg.Wallet.WaitForChange(ctx, f.reservation, status)
+		if err == nil && update.Spent {
+			f.spend = &update
+		}
+		return err
+	}
 }
 
 // readyError keeps transient node failures retryable while withdrawing a
@@ -866,6 +918,12 @@ func (f *FSM) CancelPrepayAction(ctx context.Context,
 		}
 		return OnCanceled
 	}
+	if !resolved && r.PaymentRequest != nil && r.PaymentResult == nil &&
+		(r.ProbeRequest == nil || r.ProbeResult != nil) &&
+		status.State == swapserverrpc.AssetReservationStatus_ASSET_RESERVATION_CANCELED {
+
+		f.waitForPrepay()
+	}
 	return fsm.NoOp
 }
 
@@ -875,6 +933,12 @@ func (f *FSM) NeedAdminAttentionAction(_ context.Context,
 
 	// Notify only after the state was saved, once per live FSM. Keep the
 	// reservation available for investigation and recovery.
+	if f.persistErr == nil {
+		f.wait = func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+	}
 	if f.persistErr == nil && !f.adminNotified {
 		f.cfg.NotifyAdmin(f.reservation.ID, f.LastActionError)
 		f.adminNotified = true

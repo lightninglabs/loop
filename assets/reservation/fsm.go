@@ -39,6 +39,11 @@ type FSM struct {
 	adminNotified   bool
 	deliveryAlerted bool
 	LastActionError error
+
+	// An idle action installs the wait that should wake recovery. The
+	// manager interrupts and joins that wait before dispatching a command.
+	wait  func(context.Context) error
+	spend *FundingStatus
 }
 
 // NewFSM reconstructs a saved state without making node calls.
@@ -93,6 +98,7 @@ func (f *FSM) SendEvent(ctx context.Context, event fsm.EventType,
 
 	f.eventMu.Lock()
 	defer f.eventMu.Unlock()
+	f.wait = nil
 	if f.persistErr != nil {
 		r, err := f.cfg.Store.GetReservation(ctx, f.reservation.ID)
 		if err != nil {

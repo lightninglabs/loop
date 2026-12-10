@@ -24,7 +24,7 @@ var (
 // when they exceed MaxActiveReservations after a configuration change.
 type ManagerConfig struct {
 	FSM                   *Config
-	PollInterval          time.Duration
+	RetryInterval         time.Duration
 	CallTimeout           time.Duration
 	MaxActiveReservations int
 }
@@ -46,11 +46,6 @@ type managerResponse struct {
 	err         error
 }
 
-type reservationWorker struct {
-	fsm      *FSM
-	commands chan *managerRequest
-}
-
 // Manager restores purchases and owns one worker per live reservation.
 // Its main loop owns the registry; workers serialize actions without holding
 // a registry mutex across database, payment, or proof calls.
@@ -69,7 +64,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if err := cfg.FSM.Validate(); err != nil {
 		return nil, err
 	}
-	if cfg.PollInterval <= 0 || cfg.CallTimeout <= 0 ||
+	if cfg.RetryInterval <= 0 || cfg.CallTimeout <= 0 ||
 		cfg.MaxActiveReservations <= 0 {
 
 		return nil, errors.New("invalid reservation manager limits")
@@ -123,22 +118,23 @@ func (m *Manager) Run(ctx context.Context) error {
 	case err != nil:
 		return err
 	}
-	active := make(map[ID]*reservationWorker)
-	for _, reservation := range reservations {
-		worker, err := m.newWorker(reservation)
+	active := make(map[ID]chan *managerRequest)
+	start := func(r *Reservation) error {
+		machine, err := NewFSM(m.cfg.FSM, r)
 		if err != nil {
-			m.cfg.FSM.NotifyAdmin(reservation.ID, fmt.Errorf(
-				"cannot restore reservation: %w", err))
-			continue
+			return err
 		}
-		active[reservation.ID] = worker
+		id := r.ID
+		commands := make(chan *managerRequest, 1)
+		active[id] = commands
+		workers.Go(func() { m.runFSM(runCtx, id, machine, commands) })
+		return nil
 	}
-
-	start := func(id ID, worker *reservationWorker) {
-		workers.Go(func() { m.runWorker(runCtx, id, worker) })
-	}
-	for id, worker := range active {
-		start(id, worker)
+	for _, r := range reservations {
+		if err := start(r); err != nil {
+			m.cfg.FSM.NotifyAdmin(r.ID, fmt.Errorf(
+				"cannot restore reservation: %w", err))
+		}
 	}
 
 	// All existing non-final reservations restored. Signal ready to process
@@ -178,13 +174,7 @@ func (m *Manager) Run(ctx context.Context) error {
 				if err == nil && !IsFinal(r.State) &&
 					active[r.ID] == nil {
 
-					worker, workerErr := m.newWorker(r)
-					if workerErr != nil {
-						err = workerErr
-					} else {
-						active[r.ID] = worker
-						start(r.ID, worker)
-					}
+					err = start(r)
 				}
 				// Never return the worker's live reservation to a caller.
 				if err == nil {
@@ -209,7 +199,7 @@ func (m *Manager) Run(ctx context.Context) error {
 				continue
 			}
 			select {
-			case worker.commands <- request:
+			case worker <- request:
 
 			default:
 				request.response <- managerResponse{
@@ -220,28 +210,11 @@ func (m *Manager) Run(ctx context.Context) error {
 	}
 }
 
-// newWorker restores a reservation's FSM and gives it room for one pending
-// command. Run starts the worker separately and rejects further commands with
-// ErrReservationBusy while that slot is occupied.
-func (m *Manager) newWorker(r *Reservation) (*reservationWorker, error) {
-	machine, err := NewFSM(m.cfg.FSM, r)
-	if err != nil {
-		return nil, err
-	}
-	return &reservationWorker{
-		fsm:      machine,
-		commands: make(chan *managerRequest, 1),
-	}, nil
-}
+// runFSM serializes commands and recovery. Each action can subscribe to its
+// wake-up source after its bounded observation. A command interrupts that wait.
+func (m *Manager) runFSM(ctx context.Context, id ID, machine *FSM,
+	commands <-chan *managerRequest) {
 
-// runWorker resumes one reservation on startup, on each polling tick, and in
-// response to commands. It processes one event at a time, bounds each attempt
-// with CallTimeout, and answers callers with the resulting saved progress.
-//
-// The worker keeps running through temporary errors and while a ready
-// reservation awaits expiry. It stops when the saved state is final or ctx is
-// canceled, then releases its registry slot and answers any pending command.
-func (m *Manager) runWorker(ctx context.Context, id ID, w *reservationWorker) {
 	defer func() {
 		select {
 		case m.finished <- id:
@@ -253,7 +226,7 @@ func (m *Manager) runWorker(ctx context.Context, id ID, w *reservationWorker) {
 		// just before the final state instead of leaving its caller waiting.
 		for {
 			select {
-			case pending := <-w.commands:
+			case pending := <-commands:
 				pending.response <- managerResponse{
 					err: ErrNotFound,
 				}
@@ -264,50 +237,91 @@ func (m *Manager) runWorker(ctx context.Context, id ID, w *reservationWorker) {
 		}
 	}()
 
-	ticker := time.NewTicker(m.cfg.PollInterval)
-	defer ticker.Stop()
+	retry := m.cfg.RetryInterval
 	var request *managerRequest
-	for {
+	for ctx.Err() == nil {
 		event := OnRecover
 		var data fsm.EventContext
 		if request != nil {
 			event, data = request.event, request.approval
 		}
+		before := machine.reservation.State
 		callCtx, cancel := context.WithTimeout(ctx, m.cfg.CallTimeout)
-		err := w.fsm.SendEvent(callCtx, event, data)
-		if err == nil {
-			err = w.fsm.LastActionError
-		}
+		err := machine.SendEvent(callCtx, event, data)
 		cancel()
+		if err == nil {
+			err = machine.LastActionError
+		}
 		if err != nil && ctx.Err() == nil {
 			log.ErrorS(ctx, "Reservation action will resume", err,
 				"reservation_id", id)
 		}
-		readCtx, readCancel := context.WithTimeout(ctx, m.cfg.CallTimeout)
-		r, readErr := m.cfg.FSM.Store.GetReservation(readCtx, id)
-		readCancel()
-		if err == nil {
-			err = readErr
-		}
-		if request != nil {
-			request.response <- managerResponse{
-				reservation: r,
-				err:         err,
+		final := IsFinal(machine.reservation.State)
+		if request != nil || final {
+			r, readErr := m.Get(ctx, id)
+			if request != nil {
+				if err == nil {
+					err = readErr
+				}
+				request.response <- managerResponse{reservation: r, err: err}
+				request = nil
 			}
-			request = nil
+			if readErr == nil && IsFinal(r.State) {
+				return
+			}
 		}
-		if readErr == nil && IsFinal(r.State) {
-			return
+
+		if before != machine.reservation.State {
+			retry = m.cfg.RetryInterval
 		}
+		if machine.wait != nil {
+			request, err = waitForCommand(ctx, commands, machine.wait)
+			if ctx.Err() != nil {
+				return
+			}
+			if err == nil || request != nil {
+				retry = m.cfg.RetryInterval
+				continue
+			}
+			log.ErrorS(ctx, "Reservation subscription ended", err,
+				"reservation_id", id)
+		}
+
+		// The server exposes quote and proof readiness through unary RPCs.
+		// Retry those, and failed observations, with bounded backoff.
+		timer := time.NewTimer(retry)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-
-		case <-ticker.C:
-
-		case request = <-w.commands:
+		case request = <-commands:
+			timer.Stop()
+			retry = m.cfg.RetryInterval
+		case <-timer.C:
+			retry = min(2*retry, 30*time.Second)
 		}
 	}
+}
+
+// waitForCommand joins the action's subscription before the next event can
+// change the purchase. Commands and shutdown can interrupt even a quiet chain.
+func waitForCommand(ctx context.Context, commands <-chan *managerRequest,
+	watch func(context.Context) error) (*managerRequest, error) {
+
+	watchCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- watch(watchCtx) }()
+	var request *managerRequest
+	select {
+	case err := <-done:
+		return nil, err
+	case request = <-commands:
+	case <-ctx.Done():
+	}
+	stop()
+	<-done
+	return request, ctx.Err()
 }
 
 // create reuses a saved reservation when its asset and amount match the request.

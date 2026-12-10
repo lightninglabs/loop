@@ -185,3 +185,26 @@ func TestReservationWatchIdleDeadline(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, initial, result)
 }
+
+// A replacement tip can have the same height as the initial replay. Wake the
+// action to check the proof's anchor on the active chain again.
+func TestReservationWatchReplacedTip(t *testing.T) {
+	point := wire.OutPoint{Index: 2}
+	blocks := make(chan int32, 2)
+	blocks <- 102
+	blocks <- 102
+	reader := ChainReader{
+		Chain: struct{ ChainSource }{}, Node: confirmationNode{},
+		ChainNotifier: &confirmationNotifier{
+			t: t, outpoint: point,
+			spends: make(chan *chainntnfs.SpendDetail), blocks: blocks,
+		},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	status, err := reader.WaitForChange(ctx, point, []byte{0x51}, 99,
+		FundingStatus{Height: 102, ConfirmationHeight: 100})
+	require.NoError(t, err)
+	require.NoError(t, ctx.Err())
+	require.EqualValues(t, 102, status.Height)
+}

@@ -43,6 +43,15 @@ is never resent or treated as canceled solely because of server status.
 New servers hold the prepay while preparing funding and settle after Bitcoin
 publication. The client requires local settlement before delivery verification.
 
+On startup the manager sends `OnRecover` for each active purchase. After
+a bounded action pass, the waiting action supplies its wake-up source.
+Approval waits for a command or quote expiry, an in-flight prepay waits
+for a terminal LND payment update, and a verified output waits for a
+block or spend. Commands and shutdown interrupt the active subscription.
+A disconnected stream is reopened after backoff and checked against the
+saved purchase. Quote availability and proof export use bounded retries
+because the server exposes their status through unary RPCs.
+
 Every state accepts `OnRecover`. `AwaitApproval` waits for explicit consent.
 The transition to `PayPrepay` saves the prepay routing cap and `SkipProbe` in
 the same transaction; that state records consent. If the write fails, recovery
