@@ -271,7 +271,6 @@ func (f *FSM) GetV1ReservationStates() fsm.States {
 			Transitions: fsm.Transitions{
 				OnSweeplessSweepConfirmed: FinishedSweeplessSweep,
 				OnRecover:                 WaitForSweeplessSweepConfirmed,
-				fsm.OnError:               PublishHtlc,
 			},
 			Action: f.WaitForSweeplessSweepConfirmedAction,
 		},

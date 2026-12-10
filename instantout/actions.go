@@ -580,14 +580,42 @@ func (f *FSM) PushPreimageAction(ctx context.Context,
 	return OnSweeplessSweepPublished
 }
 
+// sweepWaitRetryDelay is how long the sweepless sweep wait waits before it
+// registers its notifications again after a notifier error.
+var sweepWaitRetryDelay = time.Minute
+
 // WaitForSweeplessSweepConfirmedAction waits for the sweepless sweep
 // transaction to be confirmed.
 func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
 
+	// handleErr retries the wait after an error, so that this action
+	// never returns fsm.OnError. It must not fall back to PublishHtlc,
+	// which publishes the htlc tx even when the htlc is about to expire or
+	// already expired, and the server could then take it through the
+	// timeout path. On shutdown we stay in this state instead, so that the
+	// wait resumes after a restart.
+	handleErr := func(err error) fsm.EventType {
+		if ctx.Err() != nil {
+			return fsm.NoOp
+		}
+
+		f.LastActionError = err
+		f.Errorf("sweepless sweep wait failed, retrying in %v: %v",
+			sweepWaitRetryDelay, err)
+
+		select {
+		case <-time.After(sweepWaitRetryDelay):
+			return OnRecover
+
+		case <-ctx.Done():
+			return fsm.NoOp
+		}
+	}
+
 	pkscript, err := txscript.PayToAddrScript(f.InstantOut.sweepAddress)
 	if err != nil {
-		return f.HandleError(err)
+		return handleErr(err)
 	}
 
 	confChan, confErrChan, err := f.cfg.ChainNotifier.
@@ -596,17 +624,17 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 			1, f.InstantOut.initiationHeight,
 		)
 	if err != nil {
-		return f.HandleError(err)
+		return handleErr(err)
 	}
 
 	for {
 		select {
-		case spendErr := <-confErrChan:
-			f.LastActionError = spendErr
-			f.Errorf("error listening for sweepless sweep "+
-				"confirmation: %v", spendErr)
+		case err := <-confErrChan:
+			return handleErr(fmt.Errorf("sweepless sweep "+
+				"confirmation: %w", err))
 
-			return OnErrorPublishHtlc
+		case <-ctx.Done():
+			return fsm.NoOp
 
 		case conf := <-confChan:
 			f.InstantOut.
