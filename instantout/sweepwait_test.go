@@ -293,6 +293,22 @@ func (f *sweepWaitFixture) runWait(ctx context.Context) chan fsm.EventType {
 	return result
 }
 
+// publishedInputs returns the inputs of all txs published so far.
+func publishedInputs(w *sweepWaitWallet) []wire.OutPoint {
+	var inputs []wire.OutPoint
+	for {
+		select {
+		case tx := <-w.published:
+			for _, txIn := range tx.TxIn {
+				inputs = append(inputs, txIn.PreviousOutPoint)
+			}
+
+		default:
+			return inputs
+		}
+	}
+}
+
 func send[T any](t *testing.T, c chan<- T, v T) {
 	t.Helper()
 
@@ -359,6 +375,37 @@ func TestSweeplessSweepWaitErrors(t *testing.T) {
 			wantEvent: OnRecover,
 		},
 		{
+			name: "spend registration error",
+			setup: func(f *sweepWaitFixture) {
+				f.notifier.spendRegErr = errTest
+			},
+			wantEvent: OnRecover,
+		},
+		{
+			name: "spend error",
+			inject: func(t *testing.T, f *sweepWaitFixture) {
+				send(t, f.notifier.spendErrs, errTest)
+			},
+			wantEvent: OnRecover,
+		},
+		{
+			name: "nil spend",
+			inject: func(t *testing.T, f *sweepWaitFixture) {
+				send(t, f.notifier.spends, nil)
+			},
+			wantEvent: OnRecover,
+		},
+		{
+			name: "spend without tx",
+			inject: func(t *testing.T, f *sweepWaitFixture) {
+				send(
+					t, f.notifier.spends,
+					&chainntnfs.SpendDetail{},
+				)
+			},
+			wantEvent: OnRecover,
+		},
+		{
 			name:      "shutdown",
 			shutdown:  true,
 			wantEvent: fsm.NoOp,
@@ -405,6 +452,264 @@ func TestSweeplessSweepWaitErrors(t *testing.T) {
 				t, WaitForSweeplessSweepConfirmed,
 				transitions[event],
 			)
+		})
+	}
+}
+
+// TestSweeplessSweepWaitSpends checks how a confirmed spend of the
+// reservation outpoint ends the wait.
+func TestSweeplessSweepWaitSpends(t *testing.T) {
+	tests := []struct {
+		name string
+
+		// spender returns the tx that spends the reservation.
+		spender func(f *sweepWaitFixture) *wire.MsgTx
+
+		wantState fsm.StateType
+	}{
+		{
+			// The server replaced our sweep with the htlc tx.
+			name: "htlc tx",
+			spender: func(f *sweepWaitFixture) *wire.MsgTx {
+				return f.htlcTx
+			},
+			wantState: WaitForHtlcSweepConfirmed,
+		},
+		{
+			// A sweep with another hash than SweepTxHash that
+			// spends the reservation through the key path and
+			// pays to our sweep address.
+			name: "our sweep",
+			spender: func(f *sweepWaitFixture) *wire.MsgTx {
+				tx := f.sweepTx.Copy()
+				tx.TxOut[0].Value--
+				tx.TxIn[0].Witness = wire.TxWitness{
+					make([]byte, 64),
+				}
+
+				return tx
+			},
+			wantState: FinishedSweeplessSweep,
+		},
+		{
+			// The server spends the reservation through the
+			// expiry leaf and pays something to our address.
+			name: "expiry leaf paying to our address",
+			spender: func(f *sweepWaitFixture) *wire.MsgTx {
+				tx := f.sweepTx.Copy()
+				tx.TxIn[0].Witness = wire.TxWitness{
+					make([]byte, 64), {0x51},
+					make([]byte, 33),
+				}
+
+				return tx
+			},
+			wantState: Failed,
+		},
+		{
+			name: "unknown tx",
+			spender: func(f *sweepWaitFixture) *wire.MsgTx {
+				tx := f.htlcTx.Copy()
+				tx.TxOut[0].Value--
+
+				return tx
+			},
+			wantState: Failed,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSweepWaitFixture(t, 400, 440)
+			res := f.fsm.InstantOut.Reservations[0]
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			go func() {
+				_ = f.fsm.SendEvent(
+					ctx, OnRecover,
+					&RecoverInstantOutCtx{},
+				)
+			}()
+
+			outpoint := receive(t, f.notifier.spendRegs)
+			require.Equal(t, res.Outpoint, outpoint)
+
+			spendTx := tc.spender(f)
+			spendTxHash := spendTx.TxHash()
+			send(t, f.notifier.spends, &chainntnfs.SpendDetail{
+				SpentOutPoint:  res.Outpoint,
+				SpenderTxHash:  &spendTxHash,
+				SpendingTx:     spendTx,
+				SpendingHeight: 350,
+			})
+
+			err := f.fsm.DefaultObserver.WaitForState(
+				ctx, sweepWaitTimeout, tc.wantState,
+			)
+			require.NoError(t, err)
+
+			switch tc.wantState {
+			// We swept the htlc output with the preimage.
+			case WaitForHtlcSweepConfirmed:
+				htlcOutpoint := wire.OutPoint{
+					Hash: f.htlcTx.TxHash(),
+				}
+				require.Contains(
+					t, publishedInputs(f.wallet),
+					htlcOutpoint,
+				)
+
+			case FinishedSweeplessSweep:
+				require.Equal(
+					t, spendTxHash,
+					*f.fsm.InstantOut.SweepTxHash,
+				)
+				require.EqualValues(
+					t, 350, f.fsm.InstantOut.
+						sweepConfirmationHeight,
+				)
+				require.Empty(t, f.wallet.published)
+
+			// We did not publish the htlc tx or anything else.
+			case Failed:
+				require.Empty(t, f.wallet.published)
+			}
+		})
+	}
+}
+
+// addReservation adds a second reservation to the instant out, and as the
+// second input to its sweep and htlc tx.
+func (f *sweepWaitFixture) addReservation() *reservation.Reservation {
+	res := *f.fsm.InstantOut.Reservations[0]
+	res.ID = reservation.ID{2}
+	res.Outpoint = &wire.OutPoint{Hash: chainhash.Hash{2}}
+
+	f.fsm.InstantOut.Reservations = append(
+		f.fsm.InstantOut.Reservations, &res,
+	)
+	f.sweepTx.AddTxIn(&wire.TxIn{PreviousOutPoint: *res.Outpoint})
+	f.htlcTx.AddTxIn(&wire.TxIn{PreviousOutPoint: *res.Outpoint})
+
+	sweepTxHash := f.sweepTx.TxHash()
+	f.fsm.InstantOut.SweepTxHash = &sweepTxHash
+
+	return &res
+}
+
+// TestSweeplessSweepWaitSpendInputIndex checks that a spend only counts as
+// our sweep if the input that spends the reservation, not another input of
+// the spending tx, is a key path spend.
+func TestSweeplessSweepWaitSpendInputIndex(t *testing.T) {
+	keyPath := wire.TxWitness{make([]byte, 64)}
+	expiryLeaf := wire.TxWitness{
+		make([]byte, 64), {0x51}, make([]byte, 33),
+	}
+
+	tests := []struct {
+		name string
+
+		// spender returns the tx that spends the second reservation
+		// and the index of the input that spends it.
+		spender func(f *sweepWaitFixture,
+			res *reservation.Reservation) (*wire.MsgTx, uint32)
+
+		wantState fsm.StateType
+	}{
+		{
+			// Our sweep of both reservations, reported for the
+			// second input.
+			name: "our sweep",
+			spender: func(f *sweepWaitFixture,
+				_ *reservation.Reservation) (*wire.MsgTx,
+				uint32) {
+
+				tx := f.sweepTx.Copy()
+				tx.TxOut[0].Value--
+				tx.TxIn[0].Witness = keyPath
+				tx.TxIn[1].Witness = keyPath
+
+				return tx, 1
+			},
+			wantState: FinishedSweeplessSweep,
+		},
+		{
+			// After the reservation expiry, the server spends it
+			// through the expiry leaf, puts a key path input of
+			// its own first and pays something to our address.
+			name: "expiry leaf behind a key path input",
+			spender: func(f *sweepWaitFixture,
+				res *reservation.Reservation) (*wire.MsgTx,
+				uint32) {
+
+				tx := wire.NewMsgTx(2)
+				tx.AddTxIn(&wire.TxIn{
+					PreviousOutPoint: wire.OutPoint{
+						Hash: chainhash.Hash{9},
+					},
+					Witness: keyPath,
+				})
+				tx.AddTxIn(&wire.TxIn{
+					PreviousOutPoint: *res.Outpoint,
+					Witness:          expiryLeaf,
+				})
+				tx.AddTxOut(f.sweepTx.TxOut[0])
+
+				return tx, 1
+			},
+			wantState: Failed,
+		},
+		{
+			name: "input index out of range",
+			spender: func(f *sweepWaitFixture,
+				_ *reservation.Reservation) (*wire.MsgTx,
+				uint32) {
+
+				tx := f.sweepTx.Copy()
+				tx.TxIn[0].Witness = keyPath
+				tx.TxIn[1].Witness = keyPath
+
+				return tx, 2
+			},
+			wantState: Failed,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSweepWaitFixture(t, 400, 440)
+			res := f.addReservation()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			go func() {
+				_ = f.fsm.SendEvent(
+					ctx, OnRecover,
+					&RecoverInstantOutCtx{},
+				)
+			}()
+
+			receive(t, f.notifier.spendRegs)
+			receive(t, f.notifier.spendRegs)
+
+			spendTx, inputIndex := tc.spender(f, res)
+			spendTxHash := spendTx.TxHash()
+			send(t, f.notifier.spends, &chainntnfs.SpendDetail{
+				SpentOutPoint:     res.Outpoint,
+				SpenderTxHash:     &spendTxHash,
+				SpendingTx:        spendTx,
+				SpenderInputIndex: inputIndex,
+				SpendingHeight:    450,
+			})
+
+			err := f.fsm.DefaultObserver.WaitForState(
+				ctx, sweepWaitTimeout, tc.wantState,
+			)
+			require.NoError(t, err)
+			require.Empty(t, f.wallet.published)
 		})
 	}
 }

@@ -1,6 +1,7 @@
 package instantout
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/swap"
 	"github.com/lightninglabs/loop/swapserverrpc"
+	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
 	"github.com/lightningnetwork/lnd/lntypes"
@@ -585,9 +587,14 @@ func (f *FSM) PushPreimageAction(ctx context.Context,
 var sweepWaitRetryDelay = time.Minute
 
 // WaitForSweeplessSweepConfirmedAction waits for the sweepless sweep
-// transaction to be confirmed.
+// transaction to be confirmed. It also watches the reservation outpoints, as
+// the server can spend them with the htlc transaction instead.
 func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
+
+	// Cancel the notifications once this action returns.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	// handleErr retries the wait after an error, so that this action
 	// never returns fsm.OnError. It must not fall back to PublishHtlc,
@@ -627,11 +634,28 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 		return handleErr(err)
 	}
 
+	spendChan, spendErrChan, err := f.watchReservationSpends(ctx)
+	if err != nil {
+		return handleErr(err)
+	}
+
 	for {
 		select {
 		case err := <-confErrChan:
 			return handleErr(fmt.Errorf("sweepless sweep "+
 				"confirmation: %w", err))
+
+		case err := <-spendErrChan:
+			return handleErr(fmt.Errorf("reservation spend: %w",
+				err))
+
+		case spend := <-spendChan:
+			if spend == nil || spend.SpendingTx == nil {
+				return handleErr(errors.New("invalid " +
+					"reservation spend"))
+			}
+
+			return f.handleReservationSpend(spend, pkscript)
 
 		case <-ctx.Done():
 			return fsm.NoOp
@@ -643,6 +667,101 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 			return OnSweeplessSweepConfirmed
 		}
 	}
+}
+
+// watchReservationSpends registers a spend notification for each reservation
+// outpoint. It returns a channel that delivers the confirmed spends and one
+// that delivers the notifier errors of all reservations.
+func (f *FSM) watchReservationSpends(ctx context.Context) (
+	chan *chainntnfs.SpendDetail, chan error, error) {
+
+	numRes := len(f.InstantOut.Reservations)
+	spendChan := make(chan *chainntnfs.SpendDetail, numRes)
+	errChan := make(chan error, numRes)
+
+	for _, res := range f.InstantOut.Reservations {
+		pkScript, err := res.GetPkScript()
+		if err != nil {
+			return nil, nil, err
+		}
+
+		resSpendChan, resErrChan, err := f.cfg.ChainNotifier.
+			RegisterSpendNtfn(
+				ctx, res.Outpoint, pkScript,
+				res.InitiationHeight,
+			)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		// Each goroutine sends at most once into the buffered
+		// channels, so it never blocks.
+		go func() {
+			select {
+			case spend := <-resSpendChan:
+				spendChan <- spend
+
+			case err := <-resErrChan:
+				errChan <- err
+
+			case <-ctx.Done():
+			}
+		}()
+	}
+
+	return spendChan, errChan, nil
+}
+
+// handleReservationSpend returns the event for a confirmed spend of a
+// reservation outpoint. The spend and its spending tx must not be nil.
+func (f *FSM) handleReservationSpend(spend *chainntnfs.SpendDetail,
+	sweepPkScript []byte) fsm.EventType {
+
+	spendTx := spend.SpendingTx
+	spendTxHash := spendTx.TxHash()
+
+	// Our sweepless sweep spends the reservation through the key path,
+	// which needs our signature, and pays to our sweep address. Don't rely
+	// on SweepTxHash alone, a restart in PushPreimage may have published a
+	// second sweep with another hash. Don't rely on the address alone
+	// either: after the reservation expiry, the server can spend it
+	// through the expiry leaf and add an output to our address.
+	keyPath := false
+	if int(spend.SpenderInputIndex) < len(spendTx.TxIn) {
+		witness := spendTx.TxIn[spend.SpenderInputIndex].Witness
+		keyPath = len(witness) == 1
+	}
+
+	for _, txOut := range spendTx.TxOut {
+		if !keyPath || !bytes.Equal(txOut.PkScript, sweepPkScript) {
+			continue
+		}
+
+		f.InstantOut.SweepTxHash = &spendTxHash
+		f.InstantOut.sweepConfirmationHeight = uint32(
+			spend.SpendingHeight,
+		)
+
+		return OnSweeplessSweepConfirmed
+	}
+
+	// The server can publish the htlc transaction it holds our
+	// signatures for. As we revealed the preimage, sweep the htlc.
+	htlcTx := f.InstantOut.finalizedHtlcTx
+	if htlcTx != nil && spendTxHash == htlcTx.TxHash() {
+		f.Infof("htlc tx %v spent the reservations, sweeping htlc",
+			spendTxHash)
+
+		return OnHtlcPublished
+	}
+
+	// Neither our sweep nor the htlc can confirm anymore, so publishing
+	// the htlc is of no use.
+	f.LastActionError = fmt.Errorf("reservation outpoint %v spent by "+
+		"unknown tx %v", spend.SpentOutPoint, spendTxHash)
+	f.Errorf("%v", f.LastActionError)
+
+	return OnUnknownSpend
 }
 
 // PublishHtlcAction publishes the htlc transaction and the htlc sweep

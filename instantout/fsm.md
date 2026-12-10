@@ -36,6 +36,8 @@ WaitForHtlcSweepConfirmed --> FailedHtlcSweep: OnError
 WaitForHtlcSweepConfirmed --> FinishedHtlcPreimageSweep: OnHtlcSwept
 WaitForHtlcSweepConfirmed --> WaitForHtlcSweepConfirmed: OnRecover
 WaitForSweeplessSweepConfirmed
+WaitForSweeplessSweepConfirmed --> PublishHtlcSweep: OnHtlcPublished
 WaitForSweeplessSweepConfirmed --> WaitForSweeplessSweepConfirmed: OnRecover
 WaitForSweeplessSweepConfirmed --> FinishedSweeplessSweep: OnSweeplessSweepConfirmed
+WaitForSweeplessSweepConfirmed --> InstantOutFailed: OnUnknownSpend
 ```
