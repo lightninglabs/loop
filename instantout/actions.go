@@ -655,9 +655,50 @@ func (f *FSM) PublishHtlcAction(ctx context.Context,
 	}
 }
 
-// PublishHtlcSweepAction publishes the htlc sweep transaction.
+// PublishHtlcSweepAction republishes the htlc transaction, waits for it to
+// confirm and publishes the htlc sweep transaction.
 func (f *FSM) PublishHtlcSweepAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
+
+	// Republish the htlc tx first. Recovery from FailedHtlcSweep enters
+	// this state even if the htlc tx itself never made it on chain, and no
+	// other state publishes it again. This is best effort, lnd accepts a
+	// tx it already knows or that already confirmed.
+	if f.InstantOut.finalizedHtlcTx != nil {
+		htlcTx := f.InstantOut.finalizedHtlcTx
+		label := fmt.Sprintf(
+			"htlc-%v", f.InstantOut.swapPreimage.Hash(),
+		)
+		err := f.cfg.Wallet.PublishTransaction(ctx, htlcTx, label)
+		if err != nil {
+			f.Errorf("unable to republish htlc tx: %v", err)
+		}
+
+		// The sweep has a relative timelock of one block, so it is
+		// only final once the htlc tx confirmed. Wait for that. This
+		// also picks up the htlc tx if the server published it. After
+		// PublishHtlc the htlc tx already confirmed, so this returns
+		// at once.
+		htlcHash := htlcTx.TxHash()
+		confChan, confErrChan, err := f.cfg.ChainNotifier.
+			RegisterConfirmationsNtfn(
+				ctx, &htlcHash, htlcTx.TxOut[0].PkScript,
+				1, f.InstantOut.initiationHeight,
+			)
+		if err != nil {
+			return f.HandleError(err)
+		}
+
+		select {
+		case err := <-confErrChan:
+			return f.HandleError(err)
+
+		case <-confChan:
+
+		case <-ctx.Done():
+			return f.HandleError(ctx.Err())
+		}
+	}
 
 	// Create a feerate that will confirm the htlc quickly.
 	feeRate, err := f.cfg.Wallet.EstimateFeeRate(ctx, urgentConfTarget)

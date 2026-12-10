@@ -36,6 +36,10 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
 
+* An instant out that recovers after a failed htlc publish now publishes the
+  htlc transaction again and waits for it to confirm before it publishes the
+  htlc sweep.
+
 #### Maintenance
 
 * Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.

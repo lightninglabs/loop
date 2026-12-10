@@ -2,18 +2,26 @@ package instantout
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcutil/v2"
 	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
 	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/loop/fsm"
 	"github.com/lightninglabs/loop/instantout/reservation"
 	"github.com/lightninglabs/loop/utils"
+	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/input"
+	"github.com/lightningnetwork/lnd/keychain"
+	"github.com/lightningnetwork/lnd/lntypes"
+	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
 	"github.com/lightningnetwork/lnd/lnwire"
 	"github.com/stretchr/testify/require"
 )
@@ -134,6 +142,308 @@ func TestCleanupMuSig2Sessions(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, [][32]byte{firstID, secondID}, signer.cleaned)
+}
+
+// recordingWallet records the txs the FSM publishes. Publishing the tx with
+// hash failHash fails.
+type recordingWallet struct {
+	lndclient.WalletKitClient
+
+	failHash  *chainhash.Hash
+	published []*wire.MsgTx
+}
+
+func (w *recordingWallet) PublishTransaction(_ context.Context,
+	tx *wire.MsgTx, _ string) error {
+
+	w.published = append(w.published, tx)
+
+	txHash := tx.TxHash()
+	if w.failHash != nil && *w.failHash == txHash {
+		return errors.New("publish failed")
+	}
+
+	return nil
+}
+
+func (w *recordingWallet) EstimateFeeRate(context.Context, int32) (
+	chainfee.SatPerKWeight, error) {
+
+	return chainfee.SatPerKWeight(1000), nil
+}
+
+// dummySigSigner returns a dummy signature for every raw signing request.
+type dummySigSigner struct {
+	lndclient.SignerClient
+}
+
+func (s *dummySigSigner) SignOutputRaw(context.Context, *wire.MsgTx,
+	[]*lndclient.SignDescriptor, []*wire.TxOut) ([][]byte, error) {
+
+	return [][]byte{make([]byte, 64)}, nil
+}
+
+// confirmingNotifier confirms every tx it is asked about at once.
+type confirmingNotifier struct {
+	lndclient.ChainNotifierClient
+}
+
+func (n *confirmingNotifier) RegisterConfirmationsNtfn(context.Context,
+	*chainhash.Hash, []byte, int32, int32,
+	...lndclient.NotifierOption) (chan *chainntnfs.TxConfirmation,
+	chan error, error) {
+
+	confChan := make(chan *chainntnfs.TxConfirmation, 1)
+	confChan <- &chainntnfs.TxConfirmation{BlockHeight: 101}
+
+	return confChan, make(chan error), nil
+}
+
+// noopStore accepts every instant out update.
+type noopStore struct {
+	InstantLoopOutStore
+}
+
+func (s *noopStore) UpdateInstantLoopOut(context.Context, *InstantOut) error {
+	return nil
+}
+
+// newHtlcTestInstantOut returns an instant out in the given state that has a
+// finalized htlc tx paying to its real htlc script on regtest.
+func newHtlcTestInstantOut(t *testing.T, state fsm.StateType) *InstantOut {
+	_, serverPub := btcec.PrivKeyFromBytes([]byte{1})
+	_, clientPub := btcec.PrivKeyFromBytes([]byte{2})
+
+	var preimage lntypes.Preimage
+	preimage[0] = 1
+
+	keyLocator := keychain.KeyLocator{Family: 1, Index: 1}
+	instantOut := &InstantOut{
+		SwapHash:         preimage.Hash(),
+		swapPreimage:     preimage,
+		State:            state,
+		CltvExpiry:       500,
+		protocolVersion:  ProtocolVersionFullReservation,
+		initiationHeight: 100,
+		Value:            100_000,
+		clientPubkey:     clientPub,
+		serverPubkey:     serverPub,
+		keyLocator:       keyLocator,
+		Reservations: []*reservation.Reservation{{
+			ID:           reservation.ID{1},
+			State:        reservation.Locked,
+			ClientPubkey: clientPub,
+			ServerPubkey: serverPub,
+			Value:        100_000,
+			Expiry:       800,
+			Outpoint:     &wire.OutPoint{Hash: chainhash.Hash{1}},
+			KeyLocator:   keyLocator,
+		}},
+	}
+
+	htlc, err := instantOut.getHtlc(&chaincfg.RegressionNetParams)
+	require.NoError(t, err)
+	instantOut.sweepAddress = htlc.Address
+
+	htlcTx := wire.NewMsgTx(2)
+	htlcTx.AddTxIn(&wire.TxIn{
+		PreviousOutPoint: *instantOut.Reservations[0].Outpoint,
+	})
+	htlcTx.AddTxOut(&wire.TxOut{
+		Value:    99_000,
+		PkScript: htlc.PkScript,
+	})
+	instantOut.finalizedHtlcTx = htlcTx
+
+	return instantOut
+}
+
+// heldConfNotifier holds back the confirmation of the tx with hash held until
+// confirm is called. It confirms every other tx at once.
+type heldConfNotifier struct {
+	lndclient.ChainNotifierClient
+
+	held       chainhash.Hash
+	registered chan struct{}
+	confChan   chan *chainntnfs.TxConfirmation
+
+	mu        sync.Mutex
+	confirmed bool
+}
+
+func newHeldConfNotifier(held chainhash.Hash) *heldConfNotifier {
+	return &heldConfNotifier{
+		held:       held,
+		registered: make(chan struct{}, 1),
+		confChan:   make(chan *chainntnfs.TxConfirmation, 1),
+	}
+}
+
+func (n *heldConfNotifier) RegisterConfirmationsNtfn(ctx context.Context,
+	txid *chainhash.Hash, pkScript []byte, numConfs, heightHint int32,
+	opts ...lndclient.NotifierOption) (chan *chainntnfs.TxConfirmation,
+	chan error, error) {
+
+	if *txid != n.held {
+		return (&confirmingNotifier{}).RegisterConfirmationsNtfn(
+			ctx, txid, pkScript, numConfs, heightHint, opts...,
+		)
+	}
+
+	select {
+	case n.registered <- struct{}{}:
+	default:
+	}
+
+	return n.confChan, make(chan error), nil
+}
+
+// confirm confirms the held tx.
+func (n *heldConfNotifier) confirm() {
+	n.mu.Lock()
+	n.confirmed = true
+	n.mu.Unlock()
+
+	n.confChan <- &chainntnfs.TxConfirmation{BlockHeight: 101}
+}
+
+// isConfirmed returns whether the tx with the given hash confirmed.
+func (n *heldConfNotifier) isConfirmed(hash chainhash.Hash) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return hash != n.held || n.confirmed
+}
+
+// finalityWallet is a recordingWallet that rejects a tx which spends an
+// output of an unconfirmed tx. bitcoind rejects the htlc sweep like that
+// before the htlc tx confirmed, because of the sweep's relative timelock.
+type finalityWallet struct {
+	*recordingWallet
+
+	isConfirmed func(chainhash.Hash) bool
+}
+
+func (w *finalityWallet) PublishTransaction(ctx context.Context,
+	tx *wire.MsgTx, label string) error {
+
+	err := w.recordingWallet.PublishTransaction(ctx, tx, label)
+	if err != nil {
+		return err
+	}
+
+	for _, txIn := range tx.TxIn {
+		if !w.isConfirmed(txIn.PreviousOutPoint.Hash) {
+			return errors.New("non-BIP68-final")
+		}
+	}
+
+	return nil
+}
+
+// TestFailedHtlcSweepRecoveryRepublishesHtlc verifies that recovery from
+// FailedHtlcSweep publishes the htlc tx again and publishes the htlc sweep
+// once the htlc tx confirmed, and that a failed republish does not stop the
+// sweep.
+func TestFailedHtlcSweepRecoveryRepublishesHtlc(t *testing.T) {
+	tests := []struct {
+		name            string
+		failHtlcPublish bool
+	}{
+		{
+			name: "htlc republish succeeds",
+		},
+		{
+			name:            "htlc republish fails",
+			failHtlcPublish: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			instantOut := newHtlcTestInstantOut(t, FailedHtlcSweep)
+			htlcHash := instantOut.finalizedHtlcTx.TxHash()
+
+			notifier := newHeldConfNotifier(htlcHash)
+			wallet := &finalityWallet{
+				recordingWallet: &recordingWallet{},
+				isConfirmed:     notifier.isConfirmed,
+			}
+			if tc.failHtlcPublish {
+				wallet.failHash = &htlcHash
+			}
+
+			lndClient := &fixedHeightLightningClient{height: 100}
+			instantOutFSM, err := NewFSMFromInstantOut(&Config{
+				Store:         &noopStore{},
+				LndClient:     lndClient,
+				Wallet:        wallet,
+				Signer:        &dummySigSigner{},
+				ChainNotifier: notifier,
+				Network:       &chaincfg.RegressionNetParams,
+			}, instantOut)
+			require.NoError(t, err)
+
+			errChan := make(chan error, 1)
+			go func() {
+				errChan <- instantOutFSM.SendEvent(
+					t.Context(), OnRecover,
+					&RecoverInstantOutCtx{},
+				)
+			}()
+
+			// Recovery waits for the htlc tx to confirm.
+			select {
+			case <-notifier.registered:
+
+			case err := <-errChan:
+				t.Fatalf("recovery ended in %v (err %v) "+
+					"before the htlc tx confirmed",
+					instantOutFSM.InstantOut.State, err)
+
+			case <-time.After(5 * time.Second):
+				t.Fatal("recovery did not wait for the htlc tx")
+			}
+
+			// Recovery must not go on before the htlc tx
+			// confirmed.
+			select {
+			case err := <-errChan:
+				t.Fatalf("recovery ended in %v (err %v) "+
+					"before the htlc tx confirmed",
+					instantOutFSM.InstantOut.State, err)
+
+			case <-time.After(100 * time.Millisecond):
+			}
+
+			// Only the htlc tx went out so far.
+			require.Len(t, wallet.published, 1)
+			require.Equal(t, htlcHash, wallet.published[0].TxHash())
+
+			// If the republish failed, the htlc tx can still
+			// confirm, for example because the server published it.
+			notifier.confirm()
+
+			select {
+			case err := <-errChan:
+				require.NoError(t, err)
+
+			case <-time.After(5 * time.Second):
+				t.Fatal("recovery did not finish")
+			}
+
+			// The sweep that spends the htlc tx follows.
+			require.Len(t, wallet.published, 2)
+			sweepIn := wallet.published[1].TxIn[0]
+			require.Equal(
+				t, htlcHash, sweepIn.PreviousOutPoint.Hash,
+			)
+			require.Equal(
+				t, FinishedHtlcPreimageSweep,
+				instantOutFSM.InstantOut.State,
+			)
+		})
+	}
 }
 
 // TestPushPreimageRejectsExpiringReservation verifies that recovery takes the
