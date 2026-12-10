@@ -54,17 +54,13 @@ func (b *Batcher) greedyAddSweeps(ctx context.Context, sweeps []*sweep) error {
 			continue
 		}
 
-		// Enforce MaxSweepsPerBatch. If there are already too many
-		// sweeps in the batch, do not add another sweep to prevent the
-		// tx from becoming non-standard.
-		if len(existingBatch.sweeps) >= MaxSweepsPerBatch {
-			continue
-		}
-
-		batchFeeDetails, err := estimateBatchWeight(existingBatch)
+		batchFeeDetails, ok, err := existingBatch.greedyFeeDetails()
 		if err != nil {
 			return fmt.Errorf("failed to estimate tx weight for "+
 				"batch %d: %w", existingBatch.id, err)
+		}
+		if !ok {
+			continue
 		}
 		batches = append(batches, batchFeeDetails)
 	}
