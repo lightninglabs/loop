@@ -60,6 +60,13 @@ const (
 	// htlcRecoverySafetyDelta leaves one urgent confirmation target for
 	// the HTLC and another for its preimage sweep after recovery.
 	htlcRecoverySafetyDelta = 2 * urgentConfTarget
+
+	// htlcMinRecoveryBlocks is the number of blocks the htlc and its
+	// preimage sweep need at least: the htlc confirms in the next block
+	// and the sweep, which has a one block relative timelock, in the one
+	// after. With fewer blocks left before the htlc expiry, the server
+	// could take the htlc through the timeout path first.
+	htlcMinRecoveryBlocks = int32(2)
 )
 
 // InitInstantOutCtx contains the context for the InitInstantOutAction.
@@ -588,7 +595,11 @@ var sweepWaitRetryDelay = time.Minute
 
 // WaitForSweeplessSweepConfirmedAction waits for the sweepless sweep
 // transaction to be confirmed. It also watches the reservation outpoints, as
-// the server can spend them with the htlc transaction instead.
+// the server can spend them with the htlc transaction instead. On every block
+// it publishes the sweep again, or the htlc transaction while the sweep is
+// too late to confirm before the htlc expires but the htlc can still be swept
+// in time. After an error it waits sweepWaitRetryDelay and registers its
+// notifications again.
 func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
 
@@ -639,8 +650,22 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 		return handleErr(err)
 	}
 
+	// lnd sends the current block right after the registration, so we
+	// also publish when we enter this state.
+	blockChan, blockErrChan, err := f.cfg.ChainNotifier.
+		RegisterBlockEpochNtfn(ctx)
+	if err != nil {
+		return handleErr(err)
+	}
+
 	for {
 		select {
+		case height := <-blockChan:
+			f.publishSweepOrHtlc(ctx, height)
+
+		case err := <-blockErrChan:
+			return handleErr(fmt.Errorf("block epoch: %w", err))
+
 		case err := <-confErrChan:
 			return handleErr(fmt.Errorf("sweepless sweep "+
 				"confirmation: %w", err))
@@ -667,6 +692,71 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 			return OnSweeplessSweepConfirmed
 		}
 	}
+}
+
+// publishSweepOrHtlc publishes the sweepless sweep again, in case it dropped
+// out of the mempool. Once the height is too close to the htlc expiry, it
+// publishes the htlc transaction instead. That leaves time to sweep the htlc
+// with the preimage before the server can take it through the timeout path.
+// Once fewer than htlcMinRecoveryBlocks are left, the htlc and its sweep
+// can no longer both confirm before that, so it publishes the sweepless
+// sweep again: it stays valid until the reservations expire. The
+// reservation spend decides how the swap goes on, so publish errors are
+// only logged.
+func (f *FSM) publishSweepOrHtlc(ctx context.Context, height int32) {
+	hash := f.InstantOut.swapPreimage.Hash()
+	tx := f.InstantOut.FinalizedSweeplessSweepTx
+	label := fmt.Sprintf("sweepless-sweep-%v", hash)
+
+	err := f.checkHtlcRecoveryHeight(height)
+	blocksLeft := int64(f.InstantOut.CltvExpiry) - int64(height)
+	htlcTooLate := blocksLeft < int64(htlcMinRecoveryBlocks)
+	if err != nil && !htlcTooLate {
+		f.Errorf("sweepless sweep not confirmed in time, publishing "+
+			"htlc tx: %v", err)
+
+		tx = f.InstantOut.finalizedHtlcTx
+		label = fmt.Sprintf("htlc-%v", hash)
+	}
+
+	if tx == nil {
+		return
+	}
+
+	err = f.cfg.Wallet.PublishTransaction(ctx, tx, label)
+	if err != nil {
+		f.Errorf("unable to publish %v: %v", label, err)
+	}
+}
+
+// checkHtlcRecoveryHeight returns an error if, at the given height, the htlc
+// or a reservation expires too soon to still confirm the htlc and its
+// preimage sweep. These are the checks PushPreimageAction runs on recovery,
+// except that the htlc check also trips when exactly htlcRecoverySafetyDelta
+// blocks are left: the server can spend the htlc through its timeout path
+// in the block after the expiry height, so the htlc and its sweep must both
+// confirm by the expiry height. The reservation check is defensive: init
+// only accepts reservations that expire at least htlcExpiryDelta blocks
+// after the htlc, so it only trips once the htlc has expired.
+func (f *FSM) checkHtlcRecoveryHeight(height int32) error {
+	minHtlcExpiry := int64(height) + int64(htlcRecoverySafetyDelta)
+	if int64(f.InstantOut.CltvExpiry) <= minHtlcExpiry {
+		return fmt.Errorf("htlc expires at height %d, before safety "+
+			"height %d", f.InstantOut.CltvExpiry, minHtlcExpiry)
+	}
+
+	minReservationExpiry := int64(height) + int64(htlcExpiryDelta)
+	for _, res := range f.InstantOut.Reservations {
+		if int64(res.Expiry) >= minReservationExpiry {
+			continue
+		}
+
+		return fmt.Errorf("reservation %x expires at height %d, "+
+			"before safety height %d", res.ID, res.Expiry,
+			minReservationExpiry)
+	}
+
+	return nil
 }
 
 // watchReservationSpends registers a spend notification for each reservation

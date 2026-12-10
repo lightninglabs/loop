@@ -36,6 +36,16 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
 
+* An instant out now publishes its cooperative sweep again on every block
+  while it waits for the sweep to confirm. If the sweep has not confirmed
+  shortly before the swap's htlc expires, the client publishes the htlc
+  transaction and sweeps it with the preimage, and goes back to the sweep
+  once the htlc could no longer be swept in time. The client also follows
+  the htlc path when the htlc transaction confirms in place of the sweep. If
+  another transaction spends the swap's reservations, the swap now fails
+  instead of waiting forever. A notifier error during this wait no longer
+  stops the swap.
+
 #### Maintenance
 
 * Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.

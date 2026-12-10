@@ -389,6 +389,20 @@ func TestSweeplessSweepWaitErrors(t *testing.T) {
 			wantEvent: OnRecover,
 		},
 		{
+			name: "epoch registration error",
+			setup: func(f *sweepWaitFixture) {
+				f.notifier.epochRegErr = errTest
+			},
+			wantEvent: OnRecover,
+		},
+		{
+			name: "epoch error",
+			inject: func(t *testing.T, f *sweepWaitFixture) {
+				send(t, f.notifier.epochErrs, errTest)
+			},
+			wantEvent: OnRecover,
+		},
+		{
 			name: "nil spend",
 			inject: func(t *testing.T, f *sweepWaitFixture) {
 				send(t, f.notifier.spends, nil)
@@ -710,6 +724,80 @@ func TestSweeplessSweepWaitSpendInputIndex(t *testing.T) {
 			)
 			require.NoError(t, err)
 			require.Empty(t, f.wallet.published)
+		})
+	}
+}
+
+// TestSweeplessSweepWaitRebroadcast checks that the sweep is published on
+// every block, that the htlc tx replaces it once the htlc is about to expire,
+// and that the sweep is published again once the htlc and its sweep can no
+// longer both confirm before the htlc expiry.
+func TestSweeplessSweepWaitRebroadcast(t *testing.T) {
+	const (
+		sweep = "sweep"
+		htlc  = "htlc"
+	)
+
+	tests := []struct {
+		name    string
+		heights []int32
+		want    []string
+	}{
+		{
+			name:    "every block",
+			heights: []int32{300, 301, 302},
+			want:    []string{sweep, sweep, sweep},
+		},
+		{
+			// From 394, htlcRecoverySafetyDelta blocks or fewer
+			// are left before the htlc expiry at 400. From 399,
+			// fewer than htlcMinRecoveryBlocks are left. 440 is
+			// the lowest reservation expiry init accepts, so
+			// the reservation check trips from 401 on, when the
+			// htlc has already expired.
+			name:    "htlc expiry",
+			heights: []int32{392, 393, 394, 398, 399, 400, 401},
+			want: []string{
+				sweep, sweep, htlc, htlc, sweep, sweep, sweep,
+			},
+		},
+		{
+			name:    "restart after htlc expiry",
+			heights: []int32{420},
+			want:    []string{sweep},
+		},
+		{
+			name:    "restart just before htlc expiry",
+			heights: []int32{399},
+			want:    []string{sweep},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSweepWaitFixture(t, 400, 440)
+			txs := map[chainhash.Hash]string{
+				f.sweepTx.TxHash(): sweep,
+				f.htlcTx.TxHash():  htlc,
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			result := f.runWait(ctx)
+			for i, height := range tc.heights {
+				send(t, f.notifier.blocks, height)
+
+				tx := receive(t, f.wallet.published)
+				require.Equal(
+					t, tc.want[i], txs[tx.TxHash()],
+					"height %d", height,
+				)
+			}
+
+			// We keep waiting for a spend until shutdown.
+			cancel()
+			require.Equal(t, fsm.NoOp, receive(t, result))
 		})
 	}
 }
