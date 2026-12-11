@@ -9,13 +9,13 @@ import (
 	"sync"
 	"time"
 
+	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/btcutil/psbt"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/psbt/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/btcsuite/btcwallet/waddrmgr"
 	"github.com/btcsuite/btcwallet/wallet"
 	"github.com/btcsuite/btcwallet/wtxmgr"
@@ -154,9 +154,9 @@ func (m *mockWalletKit) DeriveKey(ctx context.Context, in *keychain.KeyLocator) 
 }
 
 func (m *mockWalletKit) NextAddr(context.Context, string, walletrpc.AddressType,
-	bool) (btcutil.Address, error) {
+	bool) (btcaddr.Address, error) {
 
-	addr, err := btcutil.NewAddressWitnessPubKeyHash(
+	addr, err := btcaddr.NewAddressWitnessPubKeyHash(
 		make([]byte, 20), &chaincfg.TestNet3Params,
 	)
 	if err != nil {
@@ -386,14 +386,14 @@ func (m *mockWalletKit) ImportPublicKey(ctx context.Context,
 // ImportTaprootScript imports a user-provided taproot script into the
 // wallet. The imported script will act as a pay-to-taproot address.
 func (m *mockWalletKit) ImportTaprootScript(ctx context.Context,
-	tapscript *waddrmgr.Tapscript) (btcutil.Address, error) {
+	tapscript *waddrmgr.Tapscript) (btcaddr.Address, error) {
 
 	taprootKey, err := tapscript.TaprootKey()
 	if err != nil {
 		return nil, err
 	}
 
-	addr, err := btcutil.NewAddressTaproot(
+	addr, err := btcaddr.NewAddressTaproot(
 		schnorr.SerializePubKey(taprootKey), m.lnd.ChainParams,
 	)
 	if err != nil {

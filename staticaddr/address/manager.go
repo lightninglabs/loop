@@ -10,12 +10,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/btcsuite/btcwallet/waddrmgr"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/loop/labels"
@@ -270,7 +270,7 @@ func (m *Manager) walletAddressScripts(ctx context.Context) (
 	scriptKeys := make(map[string]struct{})
 	for _, account := range resp.GetAccountWithAddresses() {
 		for _, property := range account.GetAddresses() {
-			addr, err := btcutil.DecodeAddress(
+			addr, err := btcaddr.DecodeAddress(
 				property.GetAddress(), m.cfg.ChainParams,
 			)
 			if err != nil {
@@ -303,7 +303,7 @@ func (m *Manager) walletAddressScripts(ctx context.Context) (
 // because receive and change addresses are derived from the server pubkey and
 // expiry returned for that root.
 func (m *Manager) NewAddress(ctx context.Context, label string) (
-	*btcutil.AddressTaproot, int64, error) {
+	*btcaddr.AddressTaproot, int64, error) {
 
 	addrParams, err := m.NewReceiveAddress(ctx, label)
 	if err != nil {
@@ -789,7 +789,7 @@ func (m *Manager) legacyParameters() *AddressParameters {
 // GetTaprootAddress returns a taproot address for the given client and server
 // public keys and expiry.
 func (m *Manager) GetTaprootAddress(clientPubkey, serverPubkey *btcec.PublicKey,
-	expiry int64) (*btcutil.AddressTaproot, error) {
+	expiry int64) (*btcaddr.AddressTaproot, error) {
 
 	staticAddress, err := script.NewStaticAddress(
 		input.MuSig2Version100RC2, expiry, clientPubkey, serverPubkey,
@@ -798,7 +798,7 @@ func (m *Manager) GetTaprootAddress(clientPubkey, serverPubkey *btcec.PublicKey,
 		return nil, err
 	}
 
-	return btcutil.NewAddressTaproot(
+	return btcaddr.NewAddressTaproot(
 		schnorr.SerializePubKey(staticAddress.TaprootKey),
 		m.cfg.ChainParams,
 	)
@@ -807,13 +807,13 @@ func (m *Manager) GetTaprootAddress(clientPubkey, serverPubkey *btcec.PublicKey,
 // GetTaprootAddressFromScript encodes a canonical P2TR output script for the
 // given network without reconstructing its keys or checking script ownership.
 func GetTaprootAddressFromScript(pkScript []byte, chainParams *chaincfg.Params) (
-	*btcutil.AddressTaproot, error) {
+	*btcaddr.AddressTaproot, error) {
 
 	if !txscript.IsPayToTaproot(pkScript) {
 		return nil, fmt.Errorf("invalid static address P2TR script: %x", pkScript)
 	}
 
-	return btcutil.NewAddressTaproot(pkScript[2:], chainParams)
+	return btcaddr.NewAddressTaproot(pkScript[2:], chainParams)
 }
 
 // ListUnspent returns wallet UTXOs matching any active static address

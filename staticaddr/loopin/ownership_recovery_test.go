@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
-	"github.com/btcsuite/btcd/wire"
+	btcaddr "github.com/btcsuite/btcd/address/v2"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/lightninglabs/loop/fsm"
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/staticaddr/deposit"
@@ -154,7 +154,7 @@ func (h *ownershipRecoveryTest) addSwap(t *testing.T,
 	h.nextSwap++
 	_, client := test.CreateKey(1)
 	_, server := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 	swap := &StaticAddressLoopIn{
 		SwapHash:         lntypes.Hash{h.nextSwap},

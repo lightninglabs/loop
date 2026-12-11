@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
-	"github.com/btcsuite/btcd/txscript"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/btcutil/v2"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/btcsuite/btclog/v2"
 	"github.com/lightninglabs/lndclient"
 	"github.com/lightninglabs/loop"
@@ -45,16 +46,21 @@ import (
 )
 
 var (
-	testnetAddr, _ = btcutil.NewAddressScriptHash(
+	testnetAddr, _ = btcaddr.NewAddressScriptHash(
 		[]byte{123}, &chaincfg.TestNet3Params,
 	)
 
-	mainnetAddr, _ = btcutil.NewAddressScriptHash(
+	mainnetAddr, _ = btcaddr.NewAddressScriptHash(
 		[]byte{123}, &chaincfg.MainNetParams,
 	)
 
-	nodepubkeyAddr, _ = btcutil.DecodeAddress(
+	nodepubkeyAddr, _ = btcaddr.DecodeAddress(
 		mock_lnd.NewMockLnd().NodePubkey, &chaincfg.MainNetParams,
+	)
+
+	// Anyone can spend a pay-to-anchor output.
+	payToAnchorAddr, _ = btcaddr.DecodeAddress(
+		"bc1pfeessrawgf", &chaincfg.MainNetParams,
 	)
 
 	chanID1 = lnwire.NewShortChanIDFromInt(1)
@@ -1399,7 +1405,7 @@ func newGenericStaticLoopInServer(t *testing.T) (*swapClientServer,
 }
 
 func newTestStaticAddressParams(t *testing.T) (*script.Parameters,
-	*btcutil.AddressTaproot) {
+	*btcaddr.AddressTaproot) {
 
 	t.Helper()
 
@@ -1416,7 +1422,7 @@ func newTestStaticAddressParams(t *testing.T) (*script.Parameters,
 	staticPkScript, err := staticAddress.StaticAddressScript()
 	require.NoError(t, err)
 
-	taprootAddress, err := btcutil.NewAddressTaproot(
+	taprootAddress, err := btcaddr.NewAddressTaproot(
 		schnorr.SerializePubKey(staticAddress.TaprootKey),
 		&chaincfg.TestNet3Params,
 	)
@@ -1716,7 +1722,7 @@ func TestValidateLoopOutRequest(t *testing.T) {
 		name            string
 		chain           chaincfg.Params
 		confTarget      int32
-		destAddr        btcutil.Address
+		destAddr        btcaddr.Address
 		label           string
 		channels        []lndclient.ChannelInfo
 		outgoingChanSet []uint64
@@ -1994,6 +2000,13 @@ func TestValidateLoopOutRequest(t *testing.T) {
 			name:           "node pubkey as dest addr",
 			chain:          chaincfg.MainNetParams,
 			destAddr:       nodepubkeyAddr,
+			err:            errInvalidAddress,
+			expectedTarget: 0,
+		},
+		{
+			name:           "pay to anchor as dest addr",
+			chain:          chaincfg.MainNetParams,
+			destAddr:       payToAnchorAddr,
 			err:            errInvalidAddress,
 			expectedTarget: 0,
 		},
@@ -2683,7 +2696,7 @@ func TestStaticAddressLabels(t *testing.T) {
 	t.Run("update unknown static address fails", func(t *testing.T) {
 		server, _, _ := newStaticAddressLabelTestServer(t, "old label")
 
-		unknownAddress, err := btcutil.NewAddressScriptHash(
+		unknownAddress, err := btcaddr.NewAddressScriptHash(
 			[]byte{1}, server.lnd.ChainParams,
 		)
 		require.NoError(t, err)
@@ -2719,11 +2732,11 @@ func TestStaticAddressLabels(t *testing.T) {
 
 		// Encode the stored address's witness program for mainnet. It
 		// maps to the same pkScript, so only the network check stops it.
-		local, err := btcutil.DecodeAddress(
+		local, err := btcaddr.DecodeAddress(
 			staticAddress, server.lnd.ChainParams,
 		)
 		require.NoError(t, err)
-		foreign, err := btcutil.NewAddressTaproot(
+		foreign, err := btcaddr.NewAddressTaproot(
 			local.ScriptAddress(), &chaincfg.MainNetParams,
 		)
 		require.NoError(t, err)

@@ -6,12 +6,12 @@ import (
 	"errors"
 	"testing"
 
+	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/btcutil/psbt"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/psbt/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/lightninglabs/loop/staticaddr/address"
 	"github.com/lightninglabs/loop/staticaddr/deposit"
 	"github.com/lightninglabs/loop/staticaddr/script"
@@ -116,7 +116,7 @@ func TestCreateFinalizedWithdrawalTxUsesGeneratedChange(t *testing.T) {
 		},
 	}}
 
-	withdrawalAddress, err := btcutil.NewAddressWitnessPubKeyHash(
+	withdrawalAddress, err := btcaddr.NewAddressWitnessPubKeyHash(
 		make([]byte, 20), &chaincfg.RegressionNetParams,
 	)
 	require.NoError(t, err)
@@ -280,7 +280,7 @@ func TestWithdrawalFeeBumpReusesChange(t *testing.T) {
 			if testCase.rootDestination || !testCase.previousChange {
 				destinationScript = oldChangeScript
 			}
-			withdrawalAddress, err := btcutil.NewAddressTaproot(
+			withdrawalAddress, err := btcaddr.NewAddressTaproot(
 				destinationScript[2:], &chaincfg.RegressionNetParams,
 			)
 			require.NoError(t, err)

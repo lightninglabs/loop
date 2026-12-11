@@ -6,6 +6,16 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
 
 #### Breaking Changes
 
+* Loop now uses the btcd v2 modules. Projects compiling against Loop's
+  exported Go APIs must migrate address, transaction, and related types to the
+  corresponding btcd v2 packages.
+  The lnd snapshot retains the v0.21.4 forwarding-response recovery fixes.
+  Projects that import Loop must also copy the lnd `replace` and the
+  lndclient `exclude` from Loop's `go.mod`, and pin the same Taproot Assets
+  revision: its version sorts below v0.8.6, so a v0.8.x requirement would
+  win otherwise.
+  [PR #1199](https://github.com/lightninglabs/loop/pull/1199)
+
 #### Bug Fixes
 
 * Autoloop no longer counts a Loop In whose invoice has been paid towards the
@@ -27,6 +37,8 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   `next_after_id` is set.
 
 #### Maintenance
+
+* Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.
 
 * Log swap state machine action failures at warning level and include the
   state name. A static address loop-in that fails during initiation reports

@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
-	"github.com/btcsuite/btcd/wire"
+	btcaddr "github.com/btcsuite/btcd/address/v2"
+	"github.com/btcsuite/btcd/btcutil/v2"
+	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/lightninglabs/loop/fsm"
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/staticaddr/address"
@@ -67,7 +68,7 @@ func TestLoopInFundingTxSnapshot(t *testing.T) {
 			}
 			_, clientKey := test.CreateKey(1)
 			_, serverKey := test.CreateKey(2)
-			timeoutAddress, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+			timeoutAddress, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 			require.NoError(t, err)
 			swap := &StaticAddressLoopIn{
 				SwapHash:     lntypes.Hash{1},
@@ -241,7 +242,7 @@ func TestLoopInChangeAddressRoundTrip(t *testing.T) {
 
 	_, swapClientPubkey := test.CreateKey(3)
 	_, swapServerPubkey := test.CreateKey(4)
-	timeoutAddress, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	timeoutAddress, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	swapHash := lntypes.Hash{5, 6, 7, 8}
@@ -318,7 +319,7 @@ func TestMaxStaticAddressHtlcKeyIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, found)
 
-	timeoutAddress, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	timeoutAddress, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 	var addressParams *address.AddressParameters
 	for i, locator := range []keychain.KeyLocator{
@@ -427,7 +428,7 @@ func TestLoopInDepositAddressOwnershipRoundTrip(t *testing.T) {
 
 	_, swapClientPubkey := test.CreateKey(3)
 	_, swapServerPubkey := test.CreateKey(4)
-	timeoutAddress, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	timeoutAddress, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	swapHash := lntypes.Hash{0x01, 0x02, 0x03, 0x04}
@@ -595,7 +596,7 @@ func TestGetStaticAddressLoopInSwapsByStates(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	// Create pending swap.
@@ -778,7 +779,7 @@ func TestCreateLoopIn(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	// Create pending swap.
@@ -1014,7 +1015,7 @@ func TestGetLoopInByHashOrdersDepositsBySnapshot(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	swapHash := lntypes.Hash{0x1, 0x2, 0x3, 0x4}
@@ -1085,7 +1086,7 @@ func TestGetLoopInByHashPreservesStoredDepositOutpoints(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	swapHash := lntypes.Hash{0x1, 0x2, 0x3, 0x4}
@@ -1168,7 +1169,7 @@ func TestSqlStoreDepositsForSwap(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	createSwap := func(seed byte,
@@ -1239,7 +1240,7 @@ func TestSqlStoreFailedSwapOnchainCost(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	var addressParams *script.Parameters
@@ -1352,7 +1353,7 @@ func TestLatestLoopInUpdateIsLastInserted(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	loopIn := &StaticAddressLoopIn{
@@ -1443,7 +1444,7 @@ func TestSqlStoreTimesOutsideUTC(t *testing.T) {
 
 	_, clientPubKey := test.CreateKey(1)
 	_, serverPubKey := test.CreateKey(2)
-	addr, err := btcutil.DecodeAddress(P2wkhAddr, nil)
+	addr, err := btcaddr.DecodeAddress(P2wkhAddr, nil)
 	require.NoError(t, err)
 
 	loopIn := &StaticAddressLoopIn{
