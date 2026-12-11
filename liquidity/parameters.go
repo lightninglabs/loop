@@ -90,6 +90,11 @@ type Parameters struct {
 	// loop in swap htlcs on chain.
 	HtlcConfTarget int32
 
+	// LoopOutHtlcConfirmations is the number of confirmations that we
+	// require for the htlc of a loop out before we reveal the preimage. If
+	// it is zero, the loop out uses the default number of confirmations.
+	LoopOutHtlcConfirmations int32
+
 	// FeeLimit controls the fee limit we place on swaps.
 	FeeLimit FeeLimit
 
@@ -169,12 +174,12 @@ func (p Parameters) String() string {
 		"sweep conf target: %v, htlc conf target: %v,fees: %v, "+
 		"auto budget: %v, budget refresh: %v, max auto in flight: %v, "+
 		"minimum swap size: %v, maximum swap size: %v, "+
-		"loop in source: %v",
+		"loop in source: %v, loop out htlc confirmations: %v",
 		strings.Join(ruleList, ","), p.FailureBackOff,
 		p.SweepConfTarget, p.HtlcConfTarget, p.FeeLimit,
 		p.AutoFeeBudget, p.AutoFeeRefreshPeriod, p.MaxAutoInFlight,
 		p.ClientRestrictions.Minimum, p.ClientRestrictions.Maximum,
-		p.LoopInSource)
+		p.LoopInSource, p.LoopOutHtlcConfirmations)
 }
 
 // haveRules returns a boolean indicating whether we have any rules configured.
@@ -256,6 +261,14 @@ func (p Parameters) validate(minConfs int32, openChans []lndclient.ChannelInfo,
 
 	if p.HtlcConfTarget < 1 {
 		return fmt.Errorf("htlc confirmation target must be > 0")
+	}
+
+	// Zero selects the default number of loop out htlc confirmations, any
+	// other value must be in the allowed range.
+	if p.LoopOutHtlcConfirmations < 0 ||
+		p.LoopOutHtlcConfirmations > MaxLoopOutHtlcConfirmations {
+
+		return ErrLoopOutHtlcConfsRange
 	}
 
 	if err := p.FeeLimit.validate(); err != nil {
@@ -542,8 +555,9 @@ func RpcToParameters(req *clientrpc.LiquidityParameters,
 			Minimum: btcutil.Amount(req.MinSwapAmount),
 			Maximum: btcutil.Amount(req.MaxSwapAmount),
 		},
-		HtlcConfTarget: req.HtlcConfTarget,
-		EasyAutoloop:   req.EasyAutoloop,
+		HtlcConfTarget:           req.HtlcConfTarget,
+		LoopOutHtlcConfirmations: req.LoopOutHtlcConfirmations,
+		EasyAutoloop:             req.EasyAutoloop,
 		EasyAutoloopTarget: btcutil.Amount(
 			req.EasyAutoloopLocalTargetSat,
 		),
@@ -703,6 +717,7 @@ func ParametersToRpc(cfg Parameters) (*clientrpc.LiquidityParameters,
 		EasyAssetParams:            easyAssetMap,
 		FastSwapPublication:        cfg.FastSwapPublication,
 		LoopInSource:               loopInSource,
+		LoopOutHtlcConfirmations:   cfg.LoopOutHtlcConfirmations,
 	}
 	// Set excluded peers for easy autoloop.
 	rpcCfg.EasyAutoloopExcludedPeers = make(
