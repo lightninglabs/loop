@@ -273,3 +273,80 @@ func TestSetParametersDestAddr(t *testing.T) {
 		})
 	}
 }
+
+// TestSetParametersLoopOutHtlcConfirmations verifies that the loop out htlc
+// confirmations are validated when they are set over rpc, and that the rpc
+// parameters that we return hold the value that was set.
+func TestSetParametersLoopOutHtlcConfirmations(t *testing.T) {
+	tests := []struct {
+		name  string
+		confs int32
+		err   error
+	}{
+		{
+			name:  "unset",
+			confs: 0,
+		},
+		{
+			name:  "one confirmation",
+			confs: 1,
+		},
+		{
+			name:  "three confirmations",
+			confs: 3,
+		},
+		{
+			name:  "maximum",
+			confs: MaxLoopOutHtlcConfirmations,
+		},
+		{
+			name:  "above maximum",
+			confs: MaxLoopOutHtlcConfirmations + 1,
+			err:   ErrLoopOutHtlcConfsRange,
+		},
+		{
+			name:  "negative",
+			confs: -1,
+			err:   ErrLoopOutHtlcConfsRange,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, _ := newTestConfig()
+			cfg.PutLiquidityParams = func(context.Context,
+				[]byte) error {
+
+				return nil
+			}
+			manager := NewManager(cfg)
+
+			req, err := ParametersToRpc(defaultParameters)
+			require.NoError(t, err)
+			req.LoopOutHtlcConfirmations = test.confs
+
+			err = manager.SetParameters(t.Context(), req)
+			require.ErrorIs(t, err, test.err)
+			if test.err != nil {
+				require.Zero(
+					t, manager.GetParameters().
+						LoopOutHtlcConfirmations,
+				)
+
+				return
+			}
+
+			params := manager.GetParameters()
+			require.Equal(
+				t, test.confs, params.LoopOutHtlcConfirmations,
+			)
+
+			rpcParams, err := ParametersToRpc(params)
+			require.NoError(t, err)
+			require.Equal(
+				t, test.confs,
+				rpcParams.LoopOutHtlcConfirmations,
+			)
+		})
+	}
+}

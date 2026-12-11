@@ -216,6 +216,7 @@ func (b *loopOutBuilder) buildSwap(ctx context.Context, pubkey route.Vertex,
 		MaxSwapFee:              quote.SwapFee,
 		MaxPrepayAmount:         quote.PrepayAmount,
 		SweepConfTarget:         params.SweepConfTarget,
+		HtlcConfirmations:       params.LoopOutHtlcConfirmations,
 		Initiator:               initiator,
 		SwapPublicationDeadline: swapPublicationDeadline,
 	}
