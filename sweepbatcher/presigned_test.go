@@ -18,7 +18,8 @@ import (
 )
 
 // TestOrderedSweeps checks that methods batch.getOrderedSweeps and
-// batch.getSweepsGroups works properly.
+// batch.getSweepsGroups works properly. It also checks that getOrderedSweeps
+// skips the DB rows of purged sweeps, unless they are back in the batch.
 func TestOrderedSweeps(t *testing.T) {
 	// Prepare the necessary data for test cases.
 	op1 := wire.OutPoint{Hash: chainhash.Hash{1, 1, 1}, Index: 1}
@@ -38,6 +39,10 @@ func TestOrderedSweeps(t *testing.T) {
 		name        string
 		sweeps      []sweep
 		skippedTxns map[chainhash.Hash]struct{}
+
+		// purged maps the outpoints that purgeTimedOutSweeps removed
+		// to whether the sweep is back in b.sweeps.
+		purged map[wire.OutPoint]bool
 
 		// Testing errors.
 		skipStore     bool
@@ -293,6 +298,62 @@ func TestOrderedSweeps(t *testing.T) {
 			},
 			wantErr2: "3 groups of sweeps and 2 distinct swaps",
 		},
+
+		{
+			name: "purged sweep",
+			sweeps: []sweep{
+				{
+					outpoint: op1,
+					swapHash: swapHash1,
+				},
+				{
+					outpoint: op2,
+					swapHash: swapHash2,
+				},
+			},
+			purged: map[wire.OutPoint]bool{
+				op2: false,
+			},
+			wantGroups: [][]sweep{
+				{
+					{
+						outpoint: op1,
+						swapHash: swapHash1,
+					},
+				},
+			},
+		},
+
+		{
+			name: "purged sweep back in batch",
+			sweeps: []sweep{
+				{
+					outpoint: op1,
+					swapHash: swapHash1,
+				},
+				{
+					outpoint: op2,
+					swapHash: swapHash2,
+				},
+			},
+			purged: map[wire.OutPoint]bool{
+				op2: true,
+			},
+			wantGroups: [][]sweep{
+				{
+					{
+						outpoint: op1,
+						swapHash: swapHash1,
+					},
+				},
+				{
+					{
+						outpoint: op2,
+						swapHash: swapHash2,
+					},
+				},
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -352,6 +413,15 @@ func TestOrderedSweeps(t *testing.T) {
 				}
 			}
 
+			// Mark purged sweeps. Their DB rows stay in the batch.
+			b.purgedOutpoints = make(map[wire.OutPoint]struct{})
+			for op, back := range tc.purged {
+				b.purgedOutpoints[op] = struct{}{}
+				if !back {
+					delete(m, op)
+				}
+			}
+
 			// Now run the tested functions.
 			orderedSweeps, err := b.getOrderedSweeps(ctx)
 			if tc.wantErr1 != "" {
@@ -370,6 +440,10 @@ func TestOrderedSweeps(t *testing.T) {
 			for _, s := range tc.sweeps {
 				_, has := tc.skippedTxns[s.outpoint.Hash]
 				if has {
+					continue
+				}
+				back, purged := tc.purged[s.outpoint]
+				if purged && !back {
 					continue
 				}
 				notSkipped = append(notSkipped, s)

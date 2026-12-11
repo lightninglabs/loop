@@ -1,8 +1,10 @@
 package sweepbatcher
 
 import (
+	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	btcaddr "github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcutil/v2"
@@ -704,4 +706,223 @@ func TestConstructUnsignedTx(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCheckSweepToAddTimedOut verifies that a sweep that reached its timeout
+// is refused by a non-empty batch, and that a batch whose primary sweep reached
+// its timeout refuses new sweeps, unless they are presigned. A sweep that is
+// already in the batch is always accepted, since the swap re-adds it every
+// block.
+func TestCheckSweepToAddTimedOut(t *testing.T) {
+	const timeout = 700
+
+	op1 := wire.OutPoint{
+		Hash:  chainhash.Hash{1, 1, 1},
+		Index: 1,
+	}
+	op2 := wire.OutPoint{
+		Hash:  chainhash.Hash{2, 2, 2},
+		Index: 2,
+	}
+
+	cases := []struct {
+		name           string
+		height         int32
+		primaryTimeout int32
+		presigned      bool
+		empty          bool
+		existing       bool
+		wantErr        string
+	}{
+		{
+			name:   "before timeout",
+			height: timeout - 1,
+		},
+		{
+			name:    "at timeout",
+			height:  timeout,
+			wantErr: "reached its timeout",
+		},
+		{
+			name:    "after timeout",
+			height:  timeout + 1,
+			wantErr: "reached its timeout",
+		},
+		{
+			name:   "empty batch",
+			height: timeout,
+			empty:  true,
+		},
+		{
+			name:      "presigned",
+			height:    timeout,
+			presigned: true,
+		},
+		{
+			name:           "primary timed out",
+			height:         timeout - 1,
+			primaryTimeout: timeout - 1,
+			wantErr:        "primary sweep",
+		},
+		{
+			name:           "presigned primary timed out",
+			height:         timeout - 1,
+			primaryTimeout: timeout - 1,
+			presigned:      true,
+		},
+		{
+			name:           "existing sweep, primary timed out",
+			height:         timeout - 1,
+			primaryTimeout: timeout - 1,
+			existing:       true,
+		},
+		{
+			name:     "existing timed out sweep",
+			height:   timeout,
+			existing: true,
+		},
+		{
+			name:     "existing timed out primary",
+			height:   timeout,
+			empty:    true,
+			existing: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &batch{
+				state:         Open,
+				currentHeight: tc.height,
+				sweeps:        make(map[wire.OutPoint]sweep),
+				cfg: &batchConfig{
+					maxTimeoutDistance: 288,
+				},
+			}
+			primaryTimeout := tc.primaryTimeout
+			if primaryTimeout == 0 {
+				primaryTimeout = timeout + 100
+			}
+			if !tc.empty {
+				b.primarySweepID = op1
+				b.sweeps[op1] = sweep{
+					swapHash:  lntypes.Hash{1},
+					outpoint:  op1,
+					timeout:   primaryTimeout,
+					presigned: tc.presigned,
+				}
+			}
+
+			newSweep := sweep{
+				swapHash:  lntypes.Hash{2},
+				outpoint:  op2,
+				timeout:   timeout,
+				presigned: tc.presigned,
+			}
+
+			// Put the sweep in the batch before it is added again.
+			// In an empty batch it becomes the primary sweep.
+			if tc.existing {
+				if tc.empty {
+					b.primarySweepID = op2
+				}
+				b.sweeps[op2] = newSweep
+			}
+
+			existing, err := b.checkSweepToAdd(
+				t.Context(), &newSweep,
+			)
+			require.Equal(t, tc.existing, existing)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+// TestPurgeTimedOutSweeps verifies that purgeTimedOutSweeps feeds back only the
+// timed out sweeps of other swaps than the primary one, and never presigned
+// sweeps.
+func TestPurgeTimedOutSweeps(t *testing.T) {
+	const height = 700
+
+	var (
+		primaryOp = wire.OutPoint{Hash: chainhash.Hash{1}, Index: 1}
+		sameOp    = wire.OutPoint{Hash: chainhash.Hash{2}, Index: 2}
+		expiredOp = wire.OutPoint{Hash: chainhash.Hash{3}, Index: 3}
+		liveOp    = wire.OutPoint{Hash: chainhash.Hash{4}, Index: 4}
+	)
+
+	newBatch := func(presigned bool) (*batch, chan *SweepRequest) {
+		purged := make(chan *SweepRequest, 4)
+		b := &batch{
+			currentHeight:  height,
+			primarySweepID: primaryOp,
+			sweeps: map[wire.OutPoint]sweep{
+				// The primary sweep and another sweep of the
+				// primary swap, both timed out.
+				primaryOp: {
+					swapHash:  lntypes.Hash{1},
+					outpoint:  primaryOp,
+					timeout:   height,
+					presigned: presigned,
+				},
+				sameOp: {
+					swapHash:  lntypes.Hash{1},
+					outpoint:  sameOp,
+					timeout:   height,
+					presigned: presigned,
+				},
+				expiredOp: {
+					swapHash:  lntypes.Hash{2},
+					outpoint:  expiredOp,
+					value:     1000,
+					timeout:   height,
+					presigned: presigned,
+				},
+				liveOp: {
+					swapHash:  lntypes.Hash{3},
+					outpoint:  liveOp,
+					timeout:   height + 1,
+					presigned: presigned,
+				},
+			},
+			purger: func(_ context.Context,
+				req *SweepRequest) error {
+
+				purged <- req
+				return nil
+			},
+		}
+		b.setLog(log())
+
+		return b, purged
+	}
+
+	// Only the timed out sweep of another swap is purged.
+	b, purged := newBatch(false)
+	b.purgeTimedOutSweeps(t.Context())
+	require.Len(t, b.sweeps, 3)
+	require.NotContains(t, b.sweeps, expiredOp)
+	require.Equal(t, map[wire.OutPoint]struct{}{expiredOp: {}},
+		b.purgedOutpoints)
+
+	select {
+	case req := <-purged:
+		require.Equal(t, lntypes.Hash{2}, req.SwapHash)
+		require.Equal(t, []Input{{Outpoint: expiredOp, Value: 1000}},
+			req.Inputs)
+
+	case <-time.After(time.Second):
+		t.Fatal("timed out sweep was not purged")
+	}
+
+	// Presigned sweeps are never purged.
+	b, purged = newBatch(true)
+	b.purgeTimedOutSweeps(t.Context())
+	require.Len(t, b.sweeps, 4)
+	require.Empty(t, purged)
+	require.Empty(t, b.purgedOutpoints)
 }

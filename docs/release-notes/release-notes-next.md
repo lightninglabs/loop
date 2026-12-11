@@ -36,6 +36,10 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
 
+* Fixed a loop out sweep that could stay unconfirmed when it shared a batch
+  with the sweep of another swap that had reached its HTLC timeout. A sweep
+  that reaches its timeout now moves to a batch of its own.
+
 #### Maintenance
 
 * Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.
