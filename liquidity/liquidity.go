@@ -41,6 +41,7 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/btcsuite/btcd/btcutil/v2"
@@ -307,6 +308,15 @@ type Manager struct {
 	// activeStickyLock is a lock to ensure atomic access to the
 	// activeStickyLoops counter.
 	activeStickyLock sync.Mutex
+
+	// restoreLock serializes restoring the saved params with parameter
+	// updates, so that a late restore cannot overwrite newer params.
+	restoreLock sync.Mutex
+
+	// restored is set once the saved params are restored or replaced by
+	// a parameter update. It is only set while restoreLock is held, but
+	// read without it, so that reads do not wait for a restore.
+	restored atomic.Bool
 }
 
 // Run periodically checks whether we should automatically dispatch a loop out.
@@ -316,15 +326,24 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.cfg.AutoloopTicker.Resume()
 	defer m.cfg.AutoloopTicker.Stop()
 
-	// Before we start the main loop, restore the params from db.
-	err := m.restoreParams(ctx)
-	if err != nil {
-		return err
-	}
+	// Before we start the main loop, restore the params from db. A
+	// failure here must not stop loopd: the daemon shuts down when Run
+	// returns an error, which would also stop the recovery of pending
+	// swaps. Restoring needs the server's terms, so retry it on every tick
+	// and skip autoloop until it succeeds. Until then the default
+	// parameters apply, which have autoloop disabled.
+	restored := m.tryRestoreParams(ctx)
 
 	for {
 		select {
 		case <-m.cfg.AutoloopTicker.Ticks():
+			if !restored {
+				restored = m.tryRestoreParams(ctx)
+				if !restored {
+					continue
+				}
+			}
+
 			if m.params.EasyAutoloop {
 				err := m.easyAutoLoop(ctx)
 				if err != nil {
@@ -347,7 +366,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 			// Try to automatically dispatch an asset auto-loop.
 			for assetID := range m.params.AssetAutoloopParams {
-				err = m.easyAssetAutoloop(ctx, assetID)
+				err := m.easyAssetAutoloop(ctx, assetID)
 				if err != nil {
 					log.Errorf("easy asset autoloop "+
 						"failed: id: %v, err: %v",
@@ -378,8 +397,26 @@ func (m *Manager) GetParameters() Parameters {
 }
 
 // SetParameters takes an RPC request and calls the internal method to set
-// parameters for the manager.
+// parameters for the manager. The new parameters replace saved ones that are
+// not restored yet.
 func (m *Manager) SetParameters(ctx context.Context,
+	req *clientrpc.LiquidityParameters) error {
+
+	m.restoreLock.Lock()
+	defer m.restoreLock.Unlock()
+
+	err := m.setAndSaveParams(ctx, req)
+	if err != nil {
+		return err
+	}
+
+	m.restored.Store(true)
+
+	return nil
+}
+
+// setAndSaveParams validates and sets the parameters, then saves them.
+func (m *Manager) setAndSaveParams(ctx context.Context,
 	req *clientrpc.LiquidityParameters) error {
 
 	params, err := RpcToParameters(req, m.cfg.Lnd.ChainParams)
@@ -458,6 +495,46 @@ func (m *Manager) saveParams(ctx context.Context, req proto.Message) error {
 	return nil
 }
 
+// tryRestoreParams restores the saved parameters unless they are already
+// restored or replaced, and reports whether the manager has its parameters.
+// A failure is logged, so that the caller can retry later.
+func (m *Manager) tryRestoreParams(ctx context.Context) bool {
+	m.restoreLock.Lock()
+	defer m.restoreLock.Unlock()
+
+	if m.restored.Load() {
+		return true
+	}
+
+	err := m.restoreParams(ctx)
+	if err != nil {
+		log.Errorf("Unable to restore autoloop parameters, retrying "+
+			"on the next autoloop tick: %v", err)
+
+		return false
+	}
+
+	m.restored.Store(true)
+
+	return true
+}
+
+// PendingParameters returns the saved parameters while they are not restored
+// yet, and nil once they are. Until then the manager runs with the default
+// parameters, which must not be reported as the user's: a client that changes
+// one field and sets the result would drop the saved ones. It does not wait
+// for a restore or update in progress: the saved parameters are the latest
+// ones either way.
+func (m *Manager) PendingParameters(ctx context.Context) (
+	*clientrpc.LiquidityParameters, error) {
+
+	if m.restored.Load() {
+		return nil, nil
+	}
+
+	return m.loadParams(ctx)
+}
+
 // restoreParams sets the parameters saved in the db, if there are any.
 func (m *Manager) restoreParams(ctx context.Context) error {
 	req, err := m.loadParams(ctx)
@@ -470,7 +547,7 @@ func (m *Manager) restoreParams(ctx context.Context) error {
 		return nil
 	}
 
-	err = m.SetParameters(ctx, req)
+	err = m.setAndSaveParams(ctx, req)
 	if !errors.Is(err, utils.ErrWrongNetwork) {
 		return err
 	}
@@ -484,7 +561,7 @@ func (m *Manager) restoreParams(ctx context.Context) error {
 
 	req.AutoloopDestAddress = ""
 
-	return m.SetParameters(ctx, req)
+	return m.setAndSaveParams(ctx, req)
 }
 
 // loadParams unmarshals a serialized RPC request from db and returns the RPC
