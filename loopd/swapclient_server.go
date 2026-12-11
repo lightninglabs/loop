@@ -1619,6 +1619,22 @@ func (s *swapClientServer) SetLiquidityParams(ctx context.Context,
 	return &looprpc.SetLiquidityParamsResponse{}, nil
 }
 
+// suggestedLoopOutToRPC converts a loop out that the liquidity manager
+// suggests to the request that SuggestSwaps returns.
+func suggestedLoopOutToRPC(out loop.OutRequest) *looprpc.LoopOutRequest {
+	return &looprpc.LoopOutRequest{
+		Amt:                 int64(out.Amount),
+		OutgoingChanSet:     out.OutgoingChanSet,
+		MaxSwapFee:          int64(out.MaxSwapFee),
+		MaxMinerFee:         int64(out.MaxMinerFee),
+		MaxPrepayAmt:        int64(out.MaxPrepayAmount),
+		MaxSwapRoutingFee:   int64(out.MaxSwapRoutingFee),
+		MaxPrepayRoutingFee: int64(out.MaxPrepayRoutingFee),
+		SweepConfTarget:     out.SweepConfTarget,
+		HtlcConfirmations:   out.HtlcConfirmations,
+	}
+}
+
 // SuggestSwaps provides a list of suggested swaps based on lnd's current
 // channel balances and rules set by the liquidity manager.
 func (s *swapClientServer) SuggestSwaps(ctx context.Context,
@@ -1649,16 +1665,7 @@ func (s *swapClientServer) SuggestSwaps(ctx context.Context,
 	}
 
 	for i, swap := range suggestions.OutSwaps {
-		resp.LoopOut[i] = &looprpc.LoopOutRequest{
-			Amt:                 int64(swap.Amount),
-			OutgoingChanSet:     swap.OutgoingChanSet,
-			MaxSwapFee:          int64(swap.MaxSwapFee),
-			MaxMinerFee:         int64(swap.MaxMinerFee),
-			MaxPrepayAmt:        int64(swap.MaxPrepayAmount),
-			MaxSwapRoutingFee:   int64(swap.MaxSwapRoutingFee),
-			MaxPrepayRoutingFee: int64(swap.MaxPrepayRoutingFee),
-			SweepConfTarget:     swap.SweepConfTarget,
-		}
+		resp.LoopOut[i] = suggestedLoopOutToRPC(swap)
 	}
 
 	for i, swap := range suggestions.InSwaps {
