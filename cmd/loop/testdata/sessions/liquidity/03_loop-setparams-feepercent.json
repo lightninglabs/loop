@@ -61,7 +61,8 @@
           "easy_asset_params": {},
           "fast_swap_publication": true,
           "easy_autoloop_excluded_peers": [],
-          "loop_in_source": "LOOP_IN_SOURCE_WALLET"
+          "loop_in_source": "LOOP_IN_SOURCE_WALLET",
+          "loop_out_htlc_confirmations": 0
         }
       }
     },
@@ -101,7 +102,8 @@
             "easy_asset_params": {},
             "fast_swap_publication": true,
             "easy_autoloop_excluded_peers": [],
-            "loop_in_source": "LOOP_IN_SOURCE_WALLET"
+            "loop_in_source": "LOOP_IN_SOURCE_WALLET",
+            "loop_out_htlc_confirmations": 0
           }
         }
       }
