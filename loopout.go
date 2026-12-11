@@ -636,12 +636,23 @@ func (s *loopOutSwap) executeSwap(globalCtx context.Context) error {
 
 // persistState updates the swap state and sends out an update notification.
 func (s *loopOutSwap) persistState(ctx context.Context) error {
+	err := s.storeState(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Send out swap update
+	return s.sendUpdate(ctx)
+}
+
+// storeState updates the swap state in the store without sending out an
+// update notification.
+func (s *loopOutSwap) storeState(ctx context.Context) error {
 	updateTime := s.clock.Now()
 
 	s.lastUpdateTime = updateTime
 
-	// Update state in store.
-	err := s.store.UpdateLoopOut(
+	return s.store.UpdateLoopOut(
 		ctx, s.hash, updateTime,
 		loopdb.SwapStateData{
 			State:      s.state,
@@ -649,12 +660,6 @@ func (s *loopOutSwap) persistState(ctx context.Context) error {
 			HtlcTxHash: s.htlcTxHash,
 		},
 	)
-	if err != nil {
-		return err
-	}
-
-	// Send out swap update
-	return s.sendUpdate(ctx)
 }
 
 // payInvoices pays both swap invoices.
@@ -1294,18 +1299,30 @@ func (s *loopOutSwap) waitForHtlcSpendConfirmedV2(globalCtx context.Context,
 				return nil, nil
 			}
 
-			// Send the sweep to the sweeper.
-			s.log.Infof("(Re)adding the sweep to sweepbatcher")
-			err := s.batcher.AddSweep(ctx, &sweepReq)
+			// Store the preimage as revealed before the sweep
+			// goes to the sweepbatcher. The sweepbatcher stores
+			// and publishes the sweep on its own, so a restart
+			// must find the swap in StatePreimageRevealed and
+			// keep sweeping it.
+			updated, err := s.setStatePreimageRevealed(ctx)
 			if err != nil {
 				return nil, err
 			}
 
-			// Now that the sweep is taken care of, we can update
-			// our state.
-			err = s.setStatePreimageRevealed(ctx)
+			// Send the sweep to the sweeper.
+			s.log.Infof("(Re)adding the sweep to sweepbatcher")
+			err = s.batcher.AddSweep(ctx, &sweepReq)
 			if err != nil {
 				return nil, err
+			}
+
+			// Now that the sweep is taken care of, we can send
+			// out the state update.
+			if updated {
+				err = s.sendUpdate(ctx)
+				if err != nil {
+					return nil, err
+				}
 			}
 
 			if !paymentComplete {
@@ -1422,17 +1439,24 @@ func (s *loopOutSwap) failOffChain(ctx context.Context, paymentType paymentType,
 	}
 }
 
-func (s *loopOutSwap) setStatePreimageRevealed(ctx context.Context) error {
-	if s.state != loopdb.StatePreimageRevealed {
-		s.state = loopdb.StatePreimageRevealed
+// setStatePreimageRevealed stores StatePreimageRevealed if the swap is not
+// in that state yet. It returns true if it stored the state. The caller must
+// send out the update notification.
+func (s *loopOutSwap) setStatePreimageRevealed(ctx context.Context) (bool,
+	error) {
 
-		err := s.persistState(ctx)
-		if err != nil {
-			return err
-		}
+	if s.state == loopdb.StatePreimageRevealed {
+		return false, nil
 	}
 
-	return nil
+	s.state = loopdb.StatePreimageRevealed
+
+	err := s.storeState(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	return true, nil
 }
 
 // validateLoopOutContract validates the contract parameters against our

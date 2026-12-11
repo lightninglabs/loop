@@ -36,6 +36,10 @@ Previous release: [v0.36.1-beta](release-notes-0.36.1.md)
   page can hold fewer addresses than `page_size`, or none, while
   `next_after_id` is set.
 
+* A Loop Out now stores that its preimage is revealed before it hands the
+  sweep to the sweep batcher. If the client restarts at that point, it keeps
+  sweeping the swap.
+
 #### Maintenance
 
 * Update lndclient to v0.22.0-0 and the Go build toolchain to 1.27.5.
