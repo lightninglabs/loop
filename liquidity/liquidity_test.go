@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/lightningnetwork/lnd/lnwallet/chainfee"
 	"github.com/lightningnetwork/lnd/lnwire"
 	"github.com/lightningnetwork/lnd/routing/route"
+	"github.com/lightningnetwork/lnd/ticker"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -386,7 +388,9 @@ func TestPersistParams(t *testing.T) {
 		FeePpm:          100,
 		AutoMaxInFlight: 10,
 		HtlcConfTarget:  2,
-		LoopInSource:    clientrpc.LoopInSource_LOOP_IN_SOURCE_STATIC_ADDRESS,
+		LoopInSource: clientrpc.
+			LoopInSource_LOOP_IN_SOURCE_STATIC_ADDRESS,
+		LoopOutHtlcConfirmations: 3,
 	}
 	cfg, _ := newTestConfig()
 	cfg.EnableStaticAddressAutoloop = true
@@ -427,6 +431,10 @@ func TestPersistParams(t *testing.T) {
 	require.Equal(t, rpcParams.AutoMaxInFlight, req.AutoMaxInFlight)
 	require.Equal(t, rpcParams.HtlcConfTarget, req.HtlcConfTarget)
 	require.Equal(t, rpcParams.LoopInSource, req.LoopInSource)
+	require.Equal(
+		t, rpcParams.LoopOutHtlcConfirmations,
+		req.LoopOutHtlcConfirmations,
+	)
 
 	// Check the unspecified fields are using empty values.
 	require.False(t, req.Autoloop)
@@ -440,6 +448,9 @@ func TestPersistParams(t *testing.T) {
 	require.Equal(
 		t, LoopInSourceStaticAddress,
 		manager.GetParameters().LoopInSource,
+	)
+	require.EqualValues(
+		t, 3, manager.GetParameters().LoopOutHtlcConfirmations,
 	)
 }
 
@@ -482,6 +493,68 @@ func TestRestoreParamsWrongNetworkDestAddr(t *testing.T) {
 	req, err = manager.loadParams(ctx)
 	require.NoError(t, err)
 	require.Empty(t, req.AutoloopDestAddress)
+}
+
+// TestRestoreParamsLoopOutHtlcConfsOutOfRange verifies that loopd starts with
+// the default loop out htlc confirmations when the saved value is outside the
+// allowed range, instead of failing to start.
+func TestRestoreParamsLoopOutHtlcConfsOutOfRange(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var (
+		paramsLock  sync.Mutex
+		paramsBytes []byte
+	)
+	cfg, _ := newTestConfig()
+	cfg.AutoloopTicker = ticker.NewForce(DefaultAutoloopTicker)
+	cfg.FetchLiquidityParams = func(context.Context) ([]byte, error) {
+		paramsLock.Lock()
+		defer paramsLock.Unlock()
+
+		return paramsBytes, nil
+	}
+	cfg.PutLiquidityParams = func(_ context.Context, data []byte) error {
+		paramsLock.Lock()
+		defer paramsLock.Unlock()
+
+		paramsBytes = data
+
+		return nil
+	}
+	manager := NewManager(cfg)
+
+	req, err := ParametersToRpc(defaultParameters)
+	require.NoError(t, err)
+	req.LoopOutHtlcConfirmations = MaxLoopOutHtlcConfirmations + 1
+	req.AutoMaxInFlight = 3
+	require.NoError(t, manager.saveParams(ctx, req))
+
+	// The manager restores the other params and keeps running. It would
+	// return at once if it failed to restore them.
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- manager.Run(ctx)
+	}()
+
+	select {
+	case err := <-runErr:
+		t.Fatalf("manager stopped: %v", err)
+
+	case <-time.After(time.Second):
+	}
+
+	require.Eventually(t, func() bool {
+		return manager.GetParameters().MaxAutoInFlight == 3
+	}, defaultEventuallyTimeout, defaultEventuallyInterval)
+	require.Zero(t, manager.GetParameters().LoopOutHtlcConfirmations)
+
+	req, err = manager.loadParams(ctx)
+	require.NoError(t, err)
+	require.Zero(t, req.LoopOutHtlcConfirmations)
+
+	cancel()
+	require.ErrorIs(t, <-runErr, context.Canceled)
 }
 
 // TestStaticAddressAutoloopRequiresExperimental verifies that static-address
@@ -880,11 +953,17 @@ func TestSuggestSwaps(t *testing.T) {
 	expectedAmt := btcutil.Amount(10000)
 	prepay, routing := testPPMFees(defaultFeePPM, testQuote, expectedAmt)
 
+	// chan1ThreeConfs is chan1Rec for a node that requires three loop out
+	// htlc confirmations.
+	chan1ThreeConfs := chan1Rec
+	chan1ThreeConfs.HtlcConfirmations = 3
+
 	tests := []struct {
 		name        string
 		channels    []lndclient.ChannelInfo
 		rules       map[lnwire.ShortChannelID]*SwapRule
 		peerRules   map[route.Vertex]*SwapRule
+		htlcConfs   int32
 		suggestions *Suggestions
 		err         error
 	}{
@@ -903,6 +982,21 @@ func TestSuggestSwaps(t *testing.T) {
 			suggestions: &Suggestions{
 				OutSwaps: []loop.OutRequest{
 					chan1Rec,
+				},
+				DisqualifiedChans: noneDisqualified,
+				DisqualifiedPeers: noPeersDisqualified,
+			},
+		},
+		{
+			name:     "loop out with htlc confirmations",
+			channels: singleChannel,
+			rules: map[lnwire.ShortChannelID]*SwapRule{
+				chanID1: chanRule,
+			},
+			htlcConfs: 3,
+			suggestions: &Suggestions{
+				OutSwaps: []loop.OutRequest{
+					chan1ThreeConfs,
 				},
 				DisqualifiedChans: noneDisqualified,
 				DisqualifiedPeers: noPeersDisqualified,
@@ -1015,6 +1109,7 @@ func TestSuggestSwaps(t *testing.T) {
 
 			params := defaultParameters
 			params.AutoloopBudgetLastRefresh = testBudgetStart
+			params.LoopOutHtlcConfirmations = testCase.htlcConfs
 			if testCase.rules != nil {
 				params.ChannelRules = testCase.rules
 			}

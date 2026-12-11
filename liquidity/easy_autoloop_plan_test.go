@@ -144,6 +144,16 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 			channel: chanID1.ToUint64(),
 		},
 		{
+			// The swap requires the htlc confirmations that are
+			// set.
+			name: "swap with htlc confirmations",
+			setParams: func(params *Parameters) {
+				params.LoopOutHtlcConfirmations = 3
+			},
+			amount:  5000,
+			channel: chanID1.ToUint64(),
+		},
+		{
 			name: "local balance below target",
 			setParams: func(params *Parameters) {
 				params.EasyAutoloopTarget = 20000
@@ -506,6 +516,10 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 					t, labels.EasyAutoloopLabel(swap.TypeOut),
 					plan.swap.Label,
 				)
+				require.Equal(
+					t, params.LoopOutHtlcConfirmations,
+					plan.swap.HtlcConfirmations,
+				)
 				require.EqualValues(t, 1, wallet.addrs.Load())
 			}
 
@@ -525,6 +539,10 @@ func TestSuggestEasyAutoloop(t *testing.T) {
 			)
 			require.Nil(t, outSwap.DestAddr)
 			require.Empty(t, outSwap.Label)
+			require.Equal(
+				t, params.LoopOutHtlcConfirmations,
+				outSwap.HtlcConfirmations,
+			)
 
 			// The rule based autoloop never gets this swap, which it
 			// would dispatch, when easy autoloop is enabled after the

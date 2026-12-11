@@ -3304,3 +3304,36 @@ func TestListUnspentDeposits(t *testing.T) {
 		require.Equal(t, 1, depMgr.ensureDepositsFreshCalls)
 	})
 }
+
+// TestSuggestedLoopOutToRPC verifies that SuggestSwaps returns the fields of a
+// suggested loop out, including the htlc confirmations that autoloop uses, so
+// that the swap does not wait for fewer confirmations when it is dispatched
+// by hand.
+func TestSuggestedLoopOutToRPC(t *testing.T) {
+	out := loop.OutRequest{
+		Amount:              500_000,
+		OutgoingChanSet:     loopdb.ChannelSet{1, 2},
+		MaxSwapFee:          1_000,
+		MaxMinerFee:         2_000,
+		MaxPrepayAmount:     3_000,
+		MaxSwapRoutingFee:   4_000,
+		MaxPrepayRoutingFee: 5_000,
+		SweepConfTarget:     100,
+		HtlcConfirmations:   3,
+	}
+
+	rpcOut := suggestedLoopOutToRPC(out)
+	require.EqualValues(t, out.Amount, rpcOut.Amt)
+	require.Equal(t, []uint64(out.OutgoingChanSet), rpcOut.OutgoingChanSet)
+	require.EqualValues(t, out.MaxSwapFee, rpcOut.MaxSwapFee)
+	require.EqualValues(t, out.MaxMinerFee, rpcOut.MaxMinerFee)
+	require.EqualValues(t, out.MaxPrepayAmount, rpcOut.MaxPrepayAmt)
+	require.EqualValues(
+		t, out.MaxSwapRoutingFee, rpcOut.MaxSwapRoutingFee,
+	)
+	require.EqualValues(
+		t, out.MaxPrepayRoutingFee, rpcOut.MaxPrepayRoutingFee,
+	)
+	require.Equal(t, out.SweepConfTarget, rpcOut.SweepConfTarget)
+	require.Equal(t, out.HtlcConfirmations, rpcOut.HtlcConfirmations)
+}

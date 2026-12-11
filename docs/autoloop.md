@@ -310,6 +310,24 @@ The server's current terms are provided by the `loop terms` CLI command. The
 values set for minimum and maximum swap amount must be within the range that
 the server supports. 
 
+### Loop Out HTLC Confirmations
+A Loop Out reveals its preimage once the server's on-chain HTLC has confirmed.
+By default, Autoloop waits for 1 confirmation. Like `loop out --htlc_confs`
+for a manual swap, the `loopout_htlc_confs` parameter makes the Loop Outs of
+liquidity rules, easy autoloop and easy asset autoloop wait for more
+confirmations. Each swap then takes longer to complete.
+
+The maximum is 6 confirmations. With the server's current terms, this keeps
+the confirmations inside the swap's expiry window, which leaves time to reveal
+the preimage before the HTLC expires. A server with a much shorter minimum
+expiry could still make such swaps time out. `loop getparams` shows
+`loop_out_htlc_confirmations` as 0 when it is not set, which means the default
+of 1 confirmation.
+
+```
+loop setparams --loopout_htlc_confs=3
+```
+
 ## Manual Swap Interaction
 Autoloop will not dispatch swaps over channels that are already included 
 in manually dispatched swaps - for Loop Out, this would mean the channel is 

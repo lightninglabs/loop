@@ -2016,6 +2016,11 @@
         "loop_in_source": {
           "$ref": "#/definitions/looprpcLoopInSource",
           "description": "Selects which source autoloop uses for loop-in rules."
+        },
+        "loop_out_htlc_confirmations": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The number of confirmations autoloop requires for the htlc of a loop out\nbefore it reveals the preimage, like htlc_confirmations of LoopOutRequest.\nIf set to 0, the default of 1 confirmation is used. The maximum is 6."
         }
       }
     },

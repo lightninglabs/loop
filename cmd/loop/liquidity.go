@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/lightninglabs/loop/liquidity"
+	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightningnetwork/lnd/routing/route"
 	"github.com/urfave/cli/v3"
@@ -340,6 +341,15 @@ var setParamsCommand = &cli.Command{
 			Usage: "the confirmation target for loop in on-chain " +
 				"htlcs.",
 		},
+		&cli.Int32Flag{
+			Name: "loopout_htlc_confs",
+			Usage: fmt.Sprintf("the number of confirmations (in "+
+				"blocks) that autoloop requires for the htlc "+
+				"of a loop out before it reveals the "+
+				"preimage, at most %v.",
+				liquidity.MaxLoopOutHtlcConfirmations),
+			Value: int32(loopdb.DefaultLoopOutHtlcConfirmations),
+		},
 		&cli.StringFlag{
 			Name: "loopinsource",
 			Usage: "the loop-in source to use for autoloop rules: " +
@@ -558,6 +568,20 @@ func setParams(ctx context.Context, cmd *cli.Command) error {
 
 	if cmd.IsSet("htlc_conf") {
 		params.HtlcConfTarget = int32(cmd.Int("htlc_conf"))
+		flagSet = true
+	}
+
+	if cmd.IsSet("loopout_htlc_confs") {
+		htlcConfs := cmd.Int32("loopout_htlc_confs")
+		if htlcConfs < 1 ||
+			htlcConfs > liquidity.MaxLoopOutHtlcConfirmations {
+
+			return fmt.Errorf("loop out htlc confirmations must "+
+				"be from 1 to %v",
+				liquidity.MaxLoopOutHtlcConfirmations)
+		}
+
+		params.LoopOutHtlcConfirmations = htlcConfs
 		flagSet = true
 	}
 

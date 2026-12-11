@@ -111,6 +111,15 @@ const (
 	// account for worst-case fees, (1250 * 4 / 1000) = 50 sat/byte.
 	defaultLoopInSweepFee = chainfee.SatPerKWeight(1250)
 
+	// MaxLoopOutHtlcConfirmations is the largest number of loop out htlc
+	// confirmations that autoloop may wait for. A swap must reveal the
+	// preimage loop.MinLoopOutPreimageRevealDelta blocks before the htlc
+	// expires, and the htlc expires at least the server's minimum cltv
+	// delta after the swap starts. A small maximum leaves the server time
+	// to confirm the htlc within that window, while more confirmations add
+	// little protection against reorgs.
+	MaxLoopOutHtlcConfirmations = 6
+
 	// defaultHtlcConfTarget is the default confirmation target we use for
 	// loop in swap htlcs, set to the same default at the client.
 	defaultHtlcConfTarget = loop.DefaultHtlcConfTarget
@@ -134,6 +143,12 @@ var (
 
 	// ErrNegativeBudget is returned if a negative swap budget is set.
 	ErrNegativeBudget = errors.New("swap budget must be >= 0")
+
+	// ErrLoopOutHtlcConfsRange is returned if the number of loop out htlc
+	// confirmations is neither zero nor in the allowed range.
+	ErrLoopOutHtlcConfsRange = fmt.Errorf("loop out htlc confirmations "+
+		"must be from 1 to %v, or 0 for the default",
+		MaxLoopOutHtlcConfirmations)
 
 	// ErrZeroInFlight is returned is a zero in flight swaps value is set.
 	ErrZeroInFlight = errors.New("max in flight swaps must be >=0")
@@ -471,20 +486,32 @@ func (m *Manager) restoreParams(ctx context.Context) error {
 	}
 
 	err = m.SetParameters(ctx, req)
-	if !errors.Is(err, utils.ErrWrongNetwork) {
-		return err
-	}
 
 	// Earlier versions saved the autoloop destination address without
 	// checking its network. Remove such an address, so that autoloop pays
 	// to wallet addresses, instead of failing to start: the params can't
 	// be changed while loopd is down.
-	log.Warnf("Removing the saved autoloop destination address %v: %v",
-		req.AutoloopDestAddress, err)
+	if errors.Is(err, utils.ErrWrongNetwork) {
+		log.Warnf("Removing the saved autoloop destination address "+
+			"%v: %v", req.AutoloopDestAddress, err)
 
-	req.AutoloopDestAddress = ""
+		req.AutoloopDestAddress = ""
+		err = m.SetParameters(ctx, req)
+	}
 
-	return m.SetParameters(ctx, req)
+	// The saved loop out htlc confirmations can be outside the range that
+	// we allow, for example after a downgrade from a version with a higher
+	// maximum. Use the default instead of failing to start.
+	if errors.Is(err, ErrLoopOutHtlcConfsRange) {
+		log.Warnf("Using the default loop out htlc confirmations "+
+			"instead of the saved %v: %v",
+			req.LoopOutHtlcConfirmations, err)
+
+		req.LoopOutHtlcConfirmations = 0
+		err = m.SetParameters(ctx, req)
+	}
+
+	return err
 }
 
 // loadParams unmarshals a serialized RPC request from db and returns the RPC
