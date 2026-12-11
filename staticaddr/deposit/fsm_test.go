@@ -206,6 +206,7 @@ func TestOwnedExpiryDoesNotWaitForDepositLock(t *testing.T) {
 	}{
 		{LoopingIn, OnSweepingHtlcTimeout, SweepHtlcTimeout},
 		{SweepHtlcTimeout, OnHtlcTimeoutSwept, HtlcTimeoutSwept},
+		{SweepHtlcTimeout, OnLoopedIn, LoopedIn},
 	} {
 		t.Run(string(test.state), func(t *testing.T) {
 			deposit := &Deposit{}

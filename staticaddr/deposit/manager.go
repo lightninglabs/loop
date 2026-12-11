@@ -1155,8 +1155,14 @@ func (m *Manager) transitionDeposits(ctx context.Context, deposits []*Deposit,
 	}
 
 	m.mu.Lock()
+	outpoints = m.withoutFinishedDeposits(outpoints, expectedFinalState)
 	stateMachines, activeDeposits := m.toActiveDeposits(&outpoints)
 	m.mu.Unlock()
+
+	// Every deposit already reached the final state.
+	if len(outpoints) == 0 {
+		return nil
+	}
 
 	if stateMachines == nil {
 		return fmt.Errorf("deposits not found in active deposits")
@@ -1167,7 +1173,11 @@ func (m *Manager) transitionDeposits(ctx context.Context, deposits []*Deposit,
 	lockedDeposits := lockDeposits(activeDeposits)
 	defer unlockDeposits(lockedDeposits)
 	for _, deposit := range activeDeposits {
-		if deposit.isInFinalStateNoLock() {
+		// A deposit that already reached the expected final state is
+		// skipped below.
+		if deposit.isInFinalStateNoLock() &&
+			!deposit.isInStateNoLock(expectedFinalState) {
+
 			return fmt.Errorf("deposit %v is no longer active in "+
 				"state %v", deposit.OutPoint,
 				deposit.getStateNoLock())
@@ -1214,6 +1224,36 @@ func (m *Manager) transitionDeposits(ctx context.Context, deposits []*Deposit,
 	}
 
 	return nil
+}
+
+// withoutFinishedDeposits returns the outpoints without the inactive deposits
+// that are already in expectedFinalState, if that is a final state. Deposits
+// leave the active set once they are final, so after an interrupted
+// transition, for example by a restart, the deposits that it already moved
+// are no longer active. They are done, and only the others are transitioned.
+// The caller must hold m.mu.
+func (m *Manager) withoutFinishedDeposits(outpoints []wire.OutPoint,
+	expectedFinalState fsm.StateType) []wire.OutPoint {
+
+	if !isFinalState(expectedFinalState) {
+		return outpoints
+	}
+
+	remaining := make([]wire.OutPoint, 0, len(outpoints))
+	for _, o := range outpoints {
+		_, active := m.activeDeposits[o]
+		d, known := m.deposits[o]
+		if !active && known && d.IsInState(expectedFinalState) {
+			log.Debugf("Deposit %v is already in state %v", o,
+				expectedFinalState)
+
+			continue
+		}
+
+		remaining = append(remaining, o)
+	}
+
+	return remaining
 }
 
 // RestoreLoopInClaim repairs a legacy ownership mapping in memory before

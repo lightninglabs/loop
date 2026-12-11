@@ -51,6 +51,7 @@ func TestHandleInvoiceUpdate(t *testing.T) {
 	tests := []struct {
 		name      string
 		state     invoices.ContractState
+		released  bool
 		event     fsm.EventType
 		done      bool
 		errString string
@@ -66,6 +67,11 @@ func TestHandleInvoiceUpdate(t *testing.T) {
 			event: fsm.NoOp,
 		},
 		{
+			name:  "pending settle",
+			state: invoices.ContractPendingSettle,
+			event: fsm.NoOp,
+		},
+		{
 			name:  "settled",
 			state: invoices.ContractSettled,
 			event: OnPaymentReceived,
@@ -75,6 +81,12 @@ func TestHandleInvoiceUpdate(t *testing.T) {
 			name:  "canceled",
 			state: invoices.ContractCanceled,
 			event: fsm.NoOp,
+		},
+		{
+			name:     "canceled after preimage release",
+			state:    invoices.ContractCanceled,
+			released: true,
+			event:    fsm.NoOp,
 		},
 		{
 			name:  "unexpected",
@@ -97,7 +109,8 @@ func TestHandleInvoiceUpdate(t *testing.T) {
 			event, done := f.handleInvoiceUpdate(
 				lndclient.InvoiceUpdate{
 					Invoice: lndclient.Invoice{
-						State: test.state,
+						State:            test.state,
+						PreimageReleased: test.released,
 					},
 				},
 			)
