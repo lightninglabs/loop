@@ -1432,6 +1432,13 @@ message LiquidityParameters {
     Selects which source autoloop uses for loop-in rules.
     */
     LoopInSource loop_in_source = 28;
+
+    /*
+    The number of confirmations autoloop requires for the htlc of a loop out
+    before it reveals the preimage, like htlc_confirmations of LoopOutRequest.
+    If set to 0, the default of 1 confirmation is used. The maximum is 6.
+    */
+    int32 loop_out_htlc_confirmations = 29;
 }
 
 message EasyAssetAutoloopParams {
