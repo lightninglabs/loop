@@ -51,6 +51,14 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* `loopd` now escapes the Postgres user and password when it builds the
+  connection string. A password with a URL-reserved character such as `/`,
+  `@`, `#`, `?` or `%`, common in generated passwords, no longer breaks the
+  connection. IPv6 host addresses are bracketed as well.
+  [PR #1336](https://github.com/lightninglabs/loop/pull/1336)
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
+
+- Cyberguru1
