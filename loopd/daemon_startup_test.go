@@ -121,3 +121,41 @@ func TestDaemonStartupFailureReleasesBarrier(t *testing.T) {
 		})
 	}
 }
+
+// TestDaemonShutdownWithManyRuntimeErrors verifies that shutdown completes
+// when more goroutines report a runtime error than the internal error channel
+// can hold, as happens when lnd goes away under a running daemon.
+func TestDaemonShutdownWithManyRuntimeErrors(t *testing.T) {
+	setLogger(btclog.Disabled)
+
+	synctest.Test(t, func(t *testing.T) {
+		d := New(nil, nil)
+		d.mainCtx, d.mainCtxCancel = context.WithCancel(t.Context())
+		close(d.startupDone)
+
+		// Report more errors than the channel buffer plus the single
+		// read of the error handler can take.
+		numErrs := 2 * cap(d.internalErrChan)
+		errs := make([]error, numErrs)
+		for i := range errs {
+			errs[i] = errors.New("lnd went away")
+			d.wg.Go(func() {
+				d.notifyRuntimeError(errs[i])
+			})
+		}
+		synctest.Wait()
+
+		cleaned := false
+		go d.handleRuntimeErrors(func() { cleaned = true })
+		synctest.Wait()
+
+		select {
+		case err := <-d.ErrChan:
+			require.Contains(t, errs, err)
+
+		default:
+			t.Fatal("daemon did not finish shutting down")
+		}
+		require.True(t, cleaned)
+	})
+}
