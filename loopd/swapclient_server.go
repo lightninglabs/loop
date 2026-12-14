@@ -1579,9 +1579,18 @@ func (s *swapClientServer) SweepHtlc(ctx context.Context,
 }
 
 // GetLiquidityParams gets our current liquidity manager's parameters.
-func (s *swapClientServer) GetLiquidityParams(_ context.Context,
+func (s *swapClientServer) GetLiquidityParams(ctx context.Context,
 	_ *looprpc.GetLiquidityParamsRequest) (*looprpc.LiquidityParameters,
 	error) {
+
+	// Report the saved parameters while loopd has not restored them yet.
+	saved, err := s.liquidityMgr.PendingParameters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if saved != nil {
+		return saved, nil
+	}
 
 	cfg := s.liquidityMgr.GetParameters()
 
