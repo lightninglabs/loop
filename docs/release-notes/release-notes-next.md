@@ -34,6 +34,13 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 * Add `tapsdk.ValidateCooperativeSpend`, the funder's check of a cooperative
   spend of its deposit or reservation before it co-signs.
 
+* The client RPC and the swap server protocol define htlc screening for loop
+  outs: a screening service can accept or reject a loop out htlc before the
+  client reveals the preimage, and a rejected htlc goes back to the server.
+  The screening stream needs its own `loop:screen` macaroon permission, so a
+  screening service cannot start or sweep swaps. loopd does not support
+  screening yet and refuses loop outs and quotes with `htlc_screening` set.
+
 #### Breaking Changes
 
 * SwapKit uses btcd v2 and the bounded LND TLV decoder v1.4.1. Downstream
