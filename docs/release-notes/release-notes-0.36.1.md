@@ -1,9 +1,9 @@
 # Loop Client Release Notes
 
-- **Release date:** Pending
+- **Release date:** 2026-12-02
 - **Release page:** [v0.36.1-beta](https://github.com/lightninglabs/loop/releases/tag/v0.36.1-beta)
 - **Previous release:** [v0.36.0-beta](release-notes-0.36.0.md)
-- **Next release:** [Next release](release-notes-next.md)
+- **Next release:** [v0.36.2-beta](release-notes-0.36.2.md)
 
 #### New Features
 
@@ -17,8 +17,12 @@
 * `loop static listaddresses` lists funded and unused addresses with their
   labels, wallet key locators and expiry. Repeat `--label` to match any of
   several exact labels. Use `--include-deposits` to see each address's
-  visible deposits, and `--filter` to select a deposit state.
+  visible deposits. Combine it with `--filter <state>` to list only addresses
+  with a matching deposit. The `ListStaticAddresses` RPC applies `state_filter`
+  after pagination, so even an empty page can have a `next_after_id`. Follow
+  that cursor to retrieve the next page.
   [PR #1317](https://github.com/lightninglabs/loop/pull/1317)
+  [PR #1319](https://github.com/lightninglabs/loop/pull/1319)
 
 * `loop suggestswaps` previews the next bitcoin easy autoloop swap. If it
   cannot suggest a swap, the RPC returns `easy_autoloop_reason`, including

@@ -116,5 +116,6 @@ a versioned file, then reset the next-release sections.
 | [v0.35.3-beta](release-notes-0.35.3.md) | 2026-11-05 | Added blinded Loop Out invoices and fixed withdrawal, sweep-batcher, notification-cache, and MPTCP handling |
 | [v0.35.4-beta](release-notes-0.35.4.md) | 2026-11-11 | Hardened destination validation, Loop In fees and recovery, and Postgres connection handling |
 | [v0.36.0-beta](release-notes-0.36.0.md) | 2026-11-25 | Added multi-address deposits and change, hardened static Loop In recovery, and switched static channel opens to anchors |
-| [v0.36.1-beta](release-notes-0.36.1.md) | Pending | Added static address labels and listing, bounded bitcoin easy autoloop swaps by size and fee budget, and fixed swap recovery |
+| [v0.36.1-beta](release-notes-0.36.1.md) | 2026-12-02 | Added static address labels and listing, bounded bitcoin easy autoloop swaps by size and fee budget, and fixed swap recovery |
+| [v0.36.2-beta](release-notes-0.36.2.md) | Pending | Improved Autoloop startup and swap scheduling, handled pending Loop In invoice settlement, and migrated to btcd v2 |
 | [Next release](release-notes-next.md) | Unreleased | No changes yet |
