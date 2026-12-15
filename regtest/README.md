@@ -162,135 +162,178 @@ the legacy loop-in, you can receive the off-chain balance instantly (after funds
 were deposited to a static address).
 To do so a two-step process is required, the setup and the swap phase.
 
-To setup a static address and deposit funds to it, do the following:
+Static addresses need version v0.2.0 or later of the Loop server image. An
+earlier server knows only the client's root address, which the client does not
+hand out, and refuses swaps and withdrawals of deposits to the addresses that
+it does hand out. Pull the image again to update it, as shown above.
+
+To create a static address, do the following:
 
 ```shell
-./regtest.sh loop static new                                                                             ✔  11:59:12 
+$ ./regtest.sh loop static new --label savings
 
 WARNING: Be aware that loosing your l402.token file in .loop under your home directory will take your ability to spend funds sent to the static address via loop-ins or withdrawals. You will have to wait until the deposit expires and your loop client sweeps the funds back to your lnd wallet. The deposit expiry could be months in the future.
 
 CONTINUE WITH NEW ADDRESS? (y/n): y
-Received a new static loop-in address from the server: bcrt1pzgdmxftg3t6wghl2t72ewqyf3jvy2t85ud6pqsagx0zm9mj8f3aq23v3t4
+{
+    "address": "bcrt1pd2fpexktc9w5uaaju5a7zld6sdnqa3shj9qtsfk9k2rhz9g460lsdr5dex",
+    "expiry": 4320,
+    "label": "savings"
+}
 ```
-A static address has been created. You can send funds to it across different
-transactions. Each transaction output to this address is considered a deposit
-that can be used individually or in combination with other deposits to be 
-swapped for an off-chain payment. Let's create a few deposits and confirm them:
-```shell
-./regtest.sh lndclient sendcoins --addr bcrt1pzgdmxftg3t6wghl2t72ewqyf3jvy2t85ud6pqsagx0zm9mj8f3aq23v3t4 --amt 250000 --min_confs 0 -f
-{
-    "txid": "86ccc85449957c3472a259e447a9180aff49848f0b957a85c24819a5f432eda7"
-}
-./regtest.sh lndclient sendcoins --addr bcrt1pzgdmxftg3t6wghl2t72ewqyf3jvy2t85ud6pqsagx0zm9mj8f3aq23v3t4 --amt 250000 --min_confs 0 -f
-{
-    "txid": "09d72c89b2346dc068bb57621463e53637f3c0cca3ba8ebb7fcb2773d7f32ae3"
-}
-./regtest.sh lndclient sendcoins --addr bcrt1pzgdmxftg3t6wghl2t72ewqyf3jvy2t85ud6pqsagx0zm9mj8f3aq23v3t4 --amt 250000 --min_confs 0 -f
-{
-    "txid": "5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f"
-}
 
-./regtest.sh mine 6
-```
-The loop client logs should show the deposits being confirmed:
+Every call creates a fresh address. The client builds each address itself from
+a key of its own and a public key of the server: swaps and withdrawals need
+both to sign, and once a deposit expires, the client can spend it alone. The
+server only contributes its half. On the first call, the client sends the
+server its public key and receives the server's public key and the expiry. It
+combines both public keys and the expiry into its root address. Every address
+the client hands out, the first one included, is derived locally from a fresh
+key of the client and the server key and expiry of the root address. The label
+is optional and only stored locally. `loop static deposit` creates an address
+too, and prints the `lncli` command that funds it:
+
 ```shell
-[DBG] SADDR: Received deposit: 5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f:0
-[DBG] SADDR: Deposit 5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f:0: NextState: Deposited, PreviousState: , Event: OnStart
-[DBG] SADDR: Received deposit: 86ccc85449957c3472a259e447a9180aff49848f0b957a85c24819a5f432eda7:1
-[DBG] SADDR: Deposit 86ccc85449957c3472a259e447a9180aff49848f0b957a85c24819a5f432eda7:1: NextState: Deposited, PreviousState: , Event: OnStart
-[DBG] SADDR: Received deposit: 09d72c89b2346dc068bb57621463e53637f3c0cca3ba8ebb7fcb2773d7f32ae3:1
-[DBG] SADDR: Deposit 09d72c89b2346dc068bb57621463e53637f3c0cca3ba8ebb7fcb2773d7f32ae3:1: NextState: Deposited, PreviousState: , Event: OnStart
-```
-Let's list the deposits in the loop client:
-```shell
-./regtest.sh loop static listdeposits --filter deposited                                              ✔  12:03:37 
+$ ./regtest.sh loop static deposit --amt 250000 --force
+
+WARNING: Be aware that loosing your l402.token file in .loop under your home directory will take your ability to spend funds sent to the static address via loop-ins or withdrawals. You will have to wait until the deposit expires and your loop client sweeps the funds back to your lnd wallet. The deposit expiry could be months in the future.
+To fund this address from lnd, run:
+  lncli --network='regtest' sendcoins --addr='bcrt1pncmgyj2g4szlc8ta9966tjflc2khkez6e96nwfmjwknumzwpwa3szer9g7' --amt=250000 --min_confs=1
 {
-    "filtered_deposits":  [
+    "address": "bcrt1pncmgyj2g4szlc8ta9966tjflc2khkez6e96nwfmjwknumzwpwa3szer9g7",
+    "expiry": 4320,
+    "label": ""
+}
+```
+
+`loop static listaddresses` lists all addresses, including the root address,
+which `loop static summary` shows as `legacy_root_address`.
+
+You can send funds to any of the addresses across different transactions. Each
+transaction output to a static address is considered a deposit that can be
+used individually or in combination with other deposits, also of other
+addresses, to be swapped for an off-chain payment. Let's fund both addresses
+and confirm the deposits:
+
+```shell
+$ ./regtest.sh lndclient sendcoins --addr bcrt1pd2fpexktc9w5uaaju5a7zld6sdnqa3shj9qtsfk9k2rhz9g460lsdr5dex --amt 250000 --min_confs 0 -f
+{
+    "txid": "0d379aeff141a23836eed0f0a3cc04da640a63e2f0eb411977421f7903f100ed"
+}
+$ ./regtest.sh lndclient sendcoins --addr bcrt1pncmgyj2g4szlc8ta9966tjflc2khkez6e96nwfmjwknumzwpwa3szer9g7 --amt 250000 --min_confs 0 -f
+{
+    "txid": "673f723e0b21e64f29b3ed54a688d9953c44de87e10afe09bd6acc3436f977d5"
+}
+$ ./regtest.sh mine 6
+```
+
+Let's list the deposits in the loop client. Each one names its address:
+
+```shell
+$ ./regtest.sh loop static listdeposits --filter deposited
+{
+    "filtered_deposits": [
         {
-            "id":  "5afc81a72464881e66aa6a5d7476b75cae26ea4c74c70424e4a68e63b9708e0c",
-            "state":  "DEPOSITED",
-            "outpoint":  "5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f:0",
-            "value":  "250000",
-            "confirmation_height":  "126",
-            "blocks_until_expiry":  "715"
+            "id": "93280396cd23ef34e6a30870dcd7e739f1f1e1377ea629e9531eca13ea8a0a5e",
+            "state": "DEPOSITED",
+            "outpoint": "673f723e0b21e64f29b3ed54a688d9953c44de87e10afe09bd6acc3436f977d5:1",
+            "value": "250000",
+            "confirmation_height": "183",
+            "blocks_until_expiry": "4315",
+            "swap_hash": "",
+            "cost_onchain": "0",
+            "cost_onchain_status": "ONCHAIN_COST_STATUS_PENDING",
+            "static_address": "bcrt1pncmgyj2g4szlc8ta9966tjflc2khkez6e96nwfmjwknumzwpwa3szer9g7",
+            "address_label": "",
+            "funding_tx_label": "external"
         },
         {
-            "id":  "0bf419bb047922afc186021fc186970b0b71db83444b39b0dcad4550014e0ba3",
-            "state":  "DEPOSITED",
-            "outpoint":  "86ccc85449957c3472a259e447a9180aff49848f0b957a85c24819a5f432eda7:1",
-            "value":  "250000",
-            "confirmation_height":  "126",
-            "blocks_until_expiry":  "715"
-        },
-        {
-            "id":  "ea969e2ca53b608d4cf9ca8def249d77ee1db444bd3384ae1150ea03bb03dbbd",
-            "state":  "DEPOSITED",
-            "outpoint":  "09d72c89b2346dc068bb57621463e53637f3c0cca3ba8ebb7fcb2773d7f32ae3:1",
-            "value":  "250000",
-            "confirmation_height":  "126",
-            "blocks_until_expiry":  "715"
+            "id": "e828c5998e457b9474a5b27a3c3391e69533a3a58b65ff11a1ebe56dfafe2dbc",
+            "state": "DEPOSITED",
+            "outpoint": "0d379aeff141a23836eed0f0a3cc04da640a63e2f0eb411977421f7903f100ed:0",
+            "value": "250000",
+            "confirmation_height": "183",
+            "blocks_until_expiry": "4315",
+            "swap_hash": "",
+            "cost_onchain": "0",
+            "cost_onchain_status": "ONCHAIN_COST_STATUS_PENDING",
+            "static_address": "bcrt1pd2fpexktc9w5uaaju5a7zld6sdnqa3shj9qtsfk9k2rhz9g460lsdr5dex",
+            "address_label": "savings",
+            "funding_tx_label": "external"
         }
     ]
 }
 ```
-These deposits can now be instantly swapped. Let's use the first one:
+
+These deposits can now be instantly swapped. Let's swap 400000 sat of the
+two deposits. The remaining 100000 sat go to a fresh change address:
+
 ```shell
-./regtest.sh loop static in --utxo 5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f:0
-Previously deposited on-chain:             250000 sat
-Receive off-chain:                         249614 sat
-Estimated total fee:                          386 sat
+$ ./regtest.sh loop static in --utxo 0d379aeff141a23836eed0f0a3cc04da640a63e2f0eb411977421f7903f100ed:0 --utxo 673f723e0b21e64f29b3ed54a688d9953c44de87e10afe09bd6acc3436f977d5:1 --amt 400000 --fast
+Previously deposited on-chain:             400000 sat
+Receive off-chain:                         399500 sat
+Estimated total fee:                          500 sat
 
 CONTINUE SWAP? (y/n): y
 {
-    "swap_hash":  "43ed16958d5a5bf0e6cb9a36eefb1493f39741238f06d6c7b5365c1c5c22d29e",
-    "state":  "SignHtlcTx",
-    "amount":  "250000",
-    "htlc_cltv":  431,
-    "quoted_swap_fee_satoshis":  "386",
-    "max_swap_fee_satoshis":  "386",
-    "initiation_height":  131,
-    "protocol_version":  "V0",
-    "label":  "",
-    "initiator":  "loop-cli",
-    "payment_timeout_seconds":  60
+    "swap_hash": "d0f4802679e8932d29772bd30c655aa66ab2755cdd720b45fc46a8ebc41d92f0",
+    "state": "SignHtlcTx",
+    "amount": "500000",
+    "htlc_cltv": 1188,
+    "quoted_swap_fee_satoshis": "500",
+    "max_swap_fee_satoshis": "500",
+    "initiation_height": 188,
+    "protocol_version": "V0",
+    "label": "",
+    "initiator": "loop-cli",
+    "payment_timeout_seconds": 60,
+    "used_deposits": [
+        ...
+    ],
+    "swap_amount": "400000",
+    "change": "100000",
+    "fast": true
 }
 ```
-We see in the client log that the swap instantly succeeds:
-```shell
-[INF] LOOPD: Loop in quote request received
-[INF] LOOPD: Static loop-in request received
-[INF] SADDR: StaticAddr loop-in 0000000000000000000000000000000000000000000000000000000000000000: Current: InitHtlcTx
-[DBG] SADDR: Deposit 5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f:0: NextState: LoopingIn, PreviousState: Deposited, Event: OnLoopInInitiated
-[INF] SADDR: StaticAddr loop-in 43ed16958d5a5bf0e6cb9a36eefb1493f39741238f06d6c7b5365c1c5c22d29e: Current: SignHtlcTx
-[INF] SADDR: StaticAddr loop-in 43ed16958d5a5bf0e6cb9a36eefb1493f39741238f06d6c7b5365c1c5c22d29e: Current: MonitorInvoiceAndHtlcTx
-[DBG] SADDR: StaticAddr loop-in 43ed16958d5a5bf0e6cb9a36eefb1493f39741238f06d6c7b5365c1c5c22d29e: received off-chain payment update Settled
-[INF] SADDR: StaticAddr loop-in 43ed16958d5a5bf0e6cb9a36eefb1493f39741238f06d6c7b5365c1c5c22d29e: Current: PaymentReceived
-[DBG] SADDR: Deposit 5405e5cae38f9e4e193f7b5442dd005273e2e1fab8687c42a505c1a333e8884f:0: NextState: LoopedIn, PreviousState: LoopingIn, Event: OnLoopedIn
-[INF] SADDR: StaticAddr loop-in 43ed16958d5a5bf0e6cb9a36eefb1493f39741238f06d6c7b5365c1c5c22d29e: Current: Succeeded
-```
-We can combine the remaining two deposits in another instant swap by specifying
-the `--all` flag:
-```shell
-./regtest.sh loop static in --all                                                                     ✔  12:07:28 
-Previously deposited on-chain:             500000 sat
-Receive off-chain:                         499302 sat
-Estimated total fee:                          698 sat
 
-CONTINUE SWAP? (y/n): y
+`--fast` asks the server to publish the on-chain sweep of the deposits sooner,
+for a higher fee, so that the change becomes available sooner. It requires a
+change output. The Lightning payment does not wait for the sweep:
+`loop static listswaps` shows that the swap succeeded at once. The sweep spends
+the deposits and pays the change, and the regtest server publishes it at once
+even without `--fast`. Once it confirms, the change is a new deposit, which
+can be swapped like any other:
+
+```shell
+$ ./regtest.sh mine 6
+$ ./regtest.sh loop static listdeposits --filter deposited
 {
-    "swap_hash":  "950a4c0017831dc9934e93faacde1819ed5801d1c7abf6b555dc36908a3b3ca8",
-    "state":  "SignHtlcTx",
-    "amount":  "500000",
-    "htlc_cltv":  431,
-    "quoted_swap_fee_satoshis":  "698",
-    "max_swap_fee_satoshis":  "698",
-    "initiation_height":  131,
-    "protocol_version":  "V0",
-    "label":  "",
-    "initiator":  "loop-cli",
-    "payment_timeout_seconds":  60
+    "filtered_deposits": [
+        {
+            "id": "...",
+            "state": "DEPOSITED",
+            "outpoint": "3dd9fe79226a3be83d113a15dcb3979495ab21b9b678a7b29a736ef852dde05a:1",
+            "value": "100000",
+            ...
+            "static_address": "bcrt1pm7ttfam8z06dny9vrjeuwsrnw7prau3vghhkyauy7qh6g2nggwpqm4uanp",
+            "address_label": "savings",
+            ...
+        }
+    ]
 }
 ```
+
+To swap all available deposits at once, here just the change, use `--all`
+instead of `--utxo`. Without `--amt`, the swap spends them in full and leaves
+no change, so `--fast` must be left out too:
+
+```shell
+$ ./regtest.sh loop static in --all
+```
+
+`loop static withdraw` sends deposits back to the lnd wallet, and with `--amt`
+it also returns its change to a fresh change address.
+
 For more information on the static address loop-in feature, see the 
 https://docs.lightning.engineering/lightning-network-tools/loop/static-loop-in-addresses
 
