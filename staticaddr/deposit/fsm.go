@@ -68,7 +68,8 @@ var (
 
 	// LoopedIn signals that the loop in swap has been successfully
 	// completed. It implies that we signed the sweepless sweep tx for the
-	// server.
+	// server. Deposits whose htlc the server claimed with the swap
+	// preimage after the swap invoice was canceled end here as well.
 	LoopedIn = fsm.StateType("LoopedIn")
 
 	// SweepHtlcTimeout signals that the htlc timeout path is in the
@@ -402,8 +403,15 @@ func (f *FSM) DepositStatesV0() fsm.States {
 		SweepHtlcTimeout: fsm.State{
 			Transitions: fsm.Transitions{
 				OnHtlcTimeoutSwept: HtlcTimeoutSwept,
-				OnRecover:          SweepHtlcTimeout,
-				OnExpiry:           SweepHtlcTimeout,
+
+				// If lnd released the preimage before the
+				// payment failed, the server can claim the htlc
+				// with it. The deposits then went to the server
+				// as in a paid swap.
+				OnLoopedIn: LoopedIn,
+
+				OnRecover: SweepHtlcTimeout,
+				OnExpiry:  SweepHtlcTimeout,
 			},
 			Action: fsm.NoOpAction,
 		},

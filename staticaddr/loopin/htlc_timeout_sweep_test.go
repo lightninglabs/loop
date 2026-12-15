@@ -3,6 +3,7 @@ package loopin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -63,6 +64,10 @@ func (s *recordingSweepSigner) SignOutputRaw(_ context.Context, _ *wire.MsgTx,
 	return sigs, nil
 }
 
+// testHtlcSweepPreimage is the swap preimage of the loop-in that
+// newHtlcVariantTestLoopIn returns.
+var testHtlcSweepPreimage = lntypes.Preimage{7, 7, 7}
+
 // newHtlcVariantTestLoopIn returns a loop-in over two deposits with a change
 // output and the three htlc tx variants the client co-signs for it.
 func newHtlcVariantTestLoopIn(t *testing.T,
@@ -103,7 +108,7 @@ func newHtlcVariantTestLoopIn(t *testing.T,
 	require.NoError(t, err)
 
 	loopIn := &StaticAddressLoopIn{
-		SwapHash:         lntypes.Hash{7, 7, 7},
+		SwapHash:         testHtlcSweepPreimage.Hash(),
 		HtlcCltvExpiry:   mockLnd.Height + 10,
 		InitiationHeight: uint32(mockLnd.Height),
 		InitiationTime:   time.Now(),
@@ -724,6 +729,10 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 		// because lnd's spend notification never comes.
 		inWallet bool
 
+		// claimed is set if the tx spends the htlc output through its
+		// success path. The sweep action then gives up.
+		claimed bool
+
 		err string
 	}{
 		{
@@ -754,6 +763,12 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 			name: "not spent",
 			err:  "no confirmed spend of the htlc output",
 		},
+		{
+			name:    "claimed with the preimage",
+			spent:   true,
+			claimed: true,
+			err:     errHtlcClaimedWithPreimage.Error(),
+		},
 	}
 
 	for _, tc := range tests {
@@ -778,6 +793,10 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 				t, ctx, mockLnd, loopIn, &noopSigner{},
 			)
 			f.cfg.HtlcTxLookupTimeout = time.Second
+			depositMgr := newRecordingDepositManager(
+				loopIn.Deposits...,
+			)
+			f.cfg.DepositManager = depositMgr
 
 			htlc, err := loopIn.getHtlc(mockLnd.ChainParams)
 			require.NoError(t, err)
@@ -801,6 +820,13 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 			spendingTx.AddTxIn(&wire.TxIn{
 				PreviousOutPoint: htlcOutpoint,
 			})
+			if tc.claimed {
+				successWitness, err := htlc.GenSuccessWitness(
+					[]byte{1}, testHtlcSweepPreimage,
+				)
+				require.NoError(t, err)
+				spendingTx.TxIn[0].Witness = successWitness
+			}
 			spendingTx.AddTxOut(&wire.TxOut{
 				Value:    1_000,
 				PkScript: pkScript,
@@ -818,7 +844,24 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 
 			errChan := make(chan error, 1)
 			go func() {
-				errChan <- f.createAndPublishHtlcTimeoutSweepTx(ctx)
+				if !tc.claimed {
+					errChan <- f.createAndPublishHtlcTimeoutSweepTx(
+						ctx,
+					)
+
+					return
+				}
+
+				// The action fails the swap instead of
+				// retrying the sweep.
+				event := f.SweepHtlcTimeoutAction(ctx, nil)
+				if event != fsm.OnError {
+					errChan <- fmt.Errorf("unexpected "+
+						"event %v", event)
+
+					return
+				}
+				errChan <- f.LastActionError
 			}()
 
 			deliverDepositSpend(
@@ -862,6 +905,16 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 				require.ErrorContains(t, err, tc.err)
 				require.Nil(t, loopIn.HtlcTimeoutSweepTxHash)
 
+				// The deposits of a claimed htlc went to the
+				// server.
+				if tc.claimed {
+					require.Equal(t, []fsm.EventType{
+						deposit.OnLoopedIn,
+					}, depositMgr.events)
+				} else {
+					require.Empty(t, depositMgr.events)
+				}
+
 				return
 			}
 
@@ -870,8 +923,265 @@ func TestHtlcTimeoutSweepOutputAlreadySpent(t *testing.T) {
 				t, spendingTx.TxHash(),
 				*loopIn.HtlcTimeoutSweepTxHash,
 			)
+			require.Empty(t, depositMgr.events)
 		})
 	}
+}
+
+// TestMonitorHtlcTimeoutSweepClaim verifies that the monitor of the published
+// htlc timeout sweep ends the swap if the server claims the htlc with the
+// swap preimage before the sweep confirms, and that the spend by the sweep
+// itself doesn't end the monitor before the sweep is confirmed.
+func TestMonitorHtlcTimeoutSweepClaim(t *testing.T) {
+	t.Parallel()
+
+	t.Run("claimed with the preimage", func(t *testing.T) {
+		t.Parallel()
+		testMonitorHtlcTimeoutSweepClaim(t, true)
+	})
+	t.Run("sweep confirms", func(t *testing.T) {
+		t.Parallel()
+		testMonitorHtlcTimeoutSweepClaim(t, false)
+	})
+}
+
+func testMonitorHtlcTimeoutSweepClaim(t *testing.T, claimed bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	mockLnd := test.NewMockLnd()
+	loopIn, variants := newHtlcVariantTestLoopIn(t, mockLnd)
+	htlcTx := variants[testHighHtlcFeeRate]
+	f := newHtlcSweepTestFSM(t, ctx, mockLnd, loopIn, &noopSigner{})
+	depositMgr := newRecordingDepositManager(loopIn.Deposits...)
+	f.cfg.DepositManager = depositMgr
+
+	htlc, err := loopIn.getHtlc(mockLnd.ChainParams)
+	require.NoError(t, err)
+	htlcOutpoint, _, err := loopIn.htlcOutput(htlcTx, htlc.PkScript)
+	require.NoError(t, err)
+
+	// The client published its sweep of the htlc timeout path.
+	sweepPkScript, err := txscript.PayToAddrScript(
+		loopIn.HtlcTimeoutSweepAddress,
+	)
+	require.NoError(t, err)
+	sweepTx := wire.NewMsgTx(2)
+	sweepTx.AddTxIn(&wire.TxIn{PreviousOutPoint: htlcOutpoint})
+	sweepTx.AddTxOut(&wire.TxOut{Value: 1_000, PkScript: sweepPkScript})
+	sweepHash := sweepTx.TxHash()
+	loopIn.HtlcTimeoutSweepTxHash = &sweepHash
+
+	resultChan := make(chan fsm.EventType, 1)
+	go func() {
+		resultChan <- f.MonitorHtlcTimeoutSweepAction(ctx, nil)
+	}()
+
+	select {
+	case <-mockLnd.RegisterConfChannel:
+	case <-ctx.Done():
+		t.Fatalf("sweep conf registration not received: %v", ctx.Err())
+	}
+
+	// The monitor looks up the htlc tx and watches its htlc output.
+	deliverDepositSpend(
+		t, ctx, receiveDepositSpendReg(t, ctx, mockLnd, loopIn), htlcTx,
+	)
+
+	var spendReg *test.SpendRegistration
+	select {
+	case spendReg = <-mockLnd.RegisterSpendChannel:
+	case <-ctx.Done():
+		t.Fatalf("htlc output spend registration not received: %v",
+			ctx.Err())
+	}
+	require.Equal(t, htlcOutpoint, *spendReg.Outpoint)
+	require.Equal(t, htlc.PkScript, spendReg.PkScript)
+
+	spendingTx := sweepTx
+	if claimed {
+		successWitness, err := htlc.GenSuccessWitness(
+			[]byte{1}, testHtlcSweepPreimage,
+		)
+		require.NoError(t, err)
+
+		spendingTx = wire.NewMsgTx(2)
+		spendingTx.AddTxIn(&wire.TxIn{
+			PreviousOutPoint: htlcOutpoint,
+			Witness:          successWitness,
+		})
+		spendingTx.AddTxOut(&wire.TxOut{
+			Value:    1_000,
+			PkScript: []byte{0x00, 0x14, 0x01},
+		})
+	}
+
+	select {
+	case spendReg.SpendChannel <- &chainntnfs.SpendDetail{
+		SpentOutPoint: spendReg.Outpoint,
+		SpendingTx:    spendingTx,
+	}:
+
+	case <-ctx.Done():
+		t.Fatalf("unable to deliver htlc output spend: %v", ctx.Err())
+	}
+
+	if claimed {
+		select {
+		case event := <-resultChan:
+			require.Equal(t, fsm.OnError, event)
+
+		case <-ctx.Done():
+			t.Fatalf("monitor did not return: %v", ctx.Err())
+		}
+
+		require.ErrorIs(t, f.LastActionError, errHtlcClaimedWithPreimage)
+		require.Equal(t, []fsm.EventType{deposit.OnLoopedIn},
+			depositMgr.events)
+
+		return
+	}
+
+	// The spend by the sweep itself waits for the sweep confirmation.
+	select {
+	case event := <-resultChan:
+		t.Fatalf("monitor returned %v before the sweep confirmed",
+			event)
+
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	select {
+	case mockLnd.ConfChannel <- &chainntnfs.TxConfirmation{
+		Tx:          sweepTx,
+		BlockHeight: uint32(mockLnd.Height),
+	}:
+
+	case <-ctx.Done():
+		t.Fatalf("unable to deliver sweep conf: %v", ctx.Err())
+	}
+
+	select {
+	case event := <-resultChan:
+		require.Equal(t, OnHtlcTimeoutSwept, event)
+
+	case <-ctx.Done():
+		t.Fatalf("monitor did not return: %v", ctx.Err())
+	}
+
+	require.Equal(t, []fsm.EventType{deposit.OnHtlcTimeoutSwept},
+		depositMgr.events)
+}
+
+// TestMonitorHtlcTimeoutSweepClaimWatchRetry checks that the watch for a
+// claim of the htlc output with the swap preimage is registered again after it
+// failed, so that a later claim still ends the monitor instead of leaving it
+// waiting for a sweep that can no longer confirm.
+func TestMonitorHtlcTimeoutSweepClaimWatchRetry(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	mockLnd := test.NewMockLnd()
+	loopIn, variants := newHtlcVariantTestLoopIn(t, mockLnd)
+	htlcTx := variants[testHighHtlcFeeRate]
+	f := newHtlcSweepTestFSM(t, ctx, mockLnd, loopIn, &noopSigner{})
+	f.cfg.HtlcClaimWatchRetryDelay = 10 * time.Millisecond
+	depositMgr := newRecordingDepositManager(loopIn.Deposits...)
+	f.cfg.DepositManager = depositMgr
+
+	htlc, err := loopIn.getHtlc(mockLnd.ChainParams)
+	require.NoError(t, err)
+	htlcOutpoint, _, err := loopIn.htlcOutput(htlcTx, htlc.PkScript)
+	require.NoError(t, err)
+
+	sweepPkScript, err := txscript.PayToAddrScript(
+		loopIn.HtlcTimeoutSweepAddress,
+	)
+	require.NoError(t, err)
+	sweepTx := wire.NewMsgTx(2)
+	sweepTx.AddTxIn(&wire.TxIn{PreviousOutPoint: htlcOutpoint})
+	sweepTx.AddTxOut(&wire.TxOut{Value: 1_000, PkScript: sweepPkScript})
+	sweepHash := sweepTx.TxHash()
+	loopIn.HtlcTimeoutSweepTxHash = &sweepHash
+
+	resultChan := make(chan fsm.EventType, 1)
+	go func() {
+		resultChan <- f.MonitorHtlcTimeoutSweepAction(ctx, nil)
+	}()
+
+	select {
+	case <-mockLnd.RegisterConfChannel:
+	case <-ctx.Done():
+		t.Fatalf("sweep conf registration not received: %v", ctx.Err())
+	}
+
+	// htlcSpendReg looks up the htlc tx and returns the registration of
+	// the htlc output's spend.
+	htlcSpendReg := func() *test.SpendRegistration {
+		t.Helper()
+
+		deliverDepositSpend(
+			t, ctx, receiveDepositSpendReg(t, ctx, mockLnd, loopIn),
+			htlcTx,
+		)
+
+		select {
+		case spendReg := <-mockLnd.RegisterSpendChannel:
+			require.Equal(t, htlcOutpoint, *spendReg.Outpoint)
+
+			return spendReg
+
+		case <-ctx.Done():
+			t.Fatalf("htlc output spend registration not "+
+				"received: %v", ctx.Err())
+
+			return nil
+		}
+	}
+
+	// The first watch fails, for example because lnd restarted.
+	htlcSpendReg().ErrChan <- errors.New("spend notification stream " +
+		"failed")
+
+	// The monitor keeps waiting for the sweep and watches again.
+	spendReg := htlcSpendReg()
+
+	successWitness, err := htlc.GenSuccessWitness(
+		[]byte{1}, testHtlcSweepPreimage,
+	)
+	require.NoError(t, err)
+	claimTx := wire.NewMsgTx(2)
+	claimTx.AddTxIn(&wire.TxIn{
+		PreviousOutPoint: htlcOutpoint,
+		Witness:          successWitness,
+	})
+	claimTx.AddTxOut(&wire.TxOut{
+		Value:    1_000,
+		PkScript: []byte{0x00, 0x14, 0x01},
+	})
+
+	select {
+	case spendReg.SpendChannel <- &chainntnfs.SpendDetail{
+		SpentOutPoint: spendReg.Outpoint,
+		SpendingTx:    claimTx,
+	}:
+
+	case <-ctx.Done():
+		t.Fatalf("unable to deliver htlc output spend: %v", ctx.Err())
+	}
+
+	select {
+	case event := <-resultChan:
+		require.Equal(t, fsm.OnError, event)
+
+	case <-ctx.Done():
+		t.Fatalf("monitor did not return: %v", ctx.Err())
+	}
+
+	require.ErrorIs(t, f.LastActionError, errHtlcClaimedWithPreimage)
+	require.Equal(t, []fsm.EventType{deposit.OnLoopedIn}, depositMgr.events)
 }
 
 // TestSweepHtlcTimeoutActionReportsLookupError checks that a failed htlc tx

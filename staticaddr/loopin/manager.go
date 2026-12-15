@@ -139,6 +139,12 @@ type Config struct {
 	// is retried and reported like any other failure. Zero means
 	// defaultHtlcTxLookupTimeout.
 	HtlcTxLookupTimeout time.Duration
+
+	// HtlcClaimWatchRetryDelay is the delay before the watch for a claim of
+	// the htlc output with the swap preimage, which runs while the htlc
+	// timeout sweep waits for confirmation, is registered again after it
+	// failed. Zero means defaultHtlcClaimWatchRetryDelay.
+	HtlcClaimWatchRetryDelay time.Duration
 }
 
 // newSwapRequest is used to send a loop-in request to the manager main loop.
