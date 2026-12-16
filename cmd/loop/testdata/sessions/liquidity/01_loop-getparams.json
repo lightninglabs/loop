@@ -59,7 +59,8 @@
           "easy_asset_params": {},
           "fast_swap_publication": true,
           "easy_autoloop_excluded_peers": [],
-          "loop_in_source": "LOOP_IN_SOURCE_WALLET"
+          "loop_in_source": "LOOP_IN_SOURCE_WALLET",
+          "loop_out_htlc_confirmations": 0
         }
       }
     },
@@ -87,6 +88,7 @@
           "    \"fee_ppm\": \"20000\",\n",
           "    \"htlc_conf_target\": 6,\n",
           "    \"loop_in_source\": \"LOOP_IN_SOURCE_WALLET\",\n",
+          "    \"loop_out_htlc_confirmations\": 0,\n",
           "    \"max_miner_fee_sat\": \"0\",\n",
           "    \"max_prepay_routing_fee_ppm\": \"0\",\n",
           "    \"max_prepay_sat\": \"0\",\n",

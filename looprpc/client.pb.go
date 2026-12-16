@@ -3928,9 +3928,14 @@ type LiquidityParameters struct {
 	EasyAutoloopExcludedPeers [][]byte `protobuf:"bytes,27,rep,name=easy_autoloop_excluded_peers,json=easyAutoloopExcludedPeers,proto3" json:"easy_autoloop_excluded_peers,omitempty"`
 	//
 	//Selects which source autoloop uses for loop-in rules.
-	LoopInSource  LoopInSource `protobuf:"varint,28,opt,name=loop_in_source,json=loopInSource,proto3,enum=looprpc.LoopInSource" json:"loop_in_source,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LoopInSource LoopInSource `protobuf:"varint,28,opt,name=loop_in_source,json=loopInSource,proto3,enum=looprpc.LoopInSource" json:"loop_in_source,omitempty"`
+	//
+	//The number of confirmations autoloop requires for the htlc of a loop out
+	//before it reveals the preimage, like htlc_confirmations of LoopOutRequest.
+	//If set to 0, the default of 1 confirmation is used. The maximum is 6.
+	LoopOutHtlcConfirmations int32 `protobuf:"varint,29,opt,name=loop_out_htlc_confirmations,json=loopOutHtlcConfirmations,proto3" json:"loop_out_htlc_confirmations,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *LiquidityParameters) Reset() {
@@ -4158,6 +4163,13 @@ func (x *LiquidityParameters) GetLoopInSource() LoopInSource {
 		return x.LoopInSource
 	}
 	return LoopInSource_LOOP_IN_SOURCE_WALLET
+}
+
+func (x *LiquidityParameters) GetLoopOutHtlcConfirmations() int32 {
+	if x != nil {
+		return x.LoopOutHtlcConfirmations
+	}
+	return 0
 }
 
 type EasyAssetAutoloopParams struct {
@@ -8093,7 +8105,7 @@ const file_client_proto_rawDesc = "" +
 	"\rloop_in_stats\x18\b \x01(\v2\x12.looprpc.LoopStatsR\vloopInStats\x12\x1f\n" +
 	"\vcommit_hash\x18\t \x01(\tR\n" +
 	"commitHash\"\x1b\n" +
-	"\x19GetLiquidityParamsRequest\"\x8b\f\n" +
+	"\x19GetLiquidityParamsRequest\"\xca\f\n" +
 	"\x13LiquidityParameters\x12,\n" +
 	"\x05rules\x18\x01 \x03(\v2\x16.looprpc.LiquidityRuleR\x05rules\x12\x17\n" +
 	"\afee_ppm\x18\x10 \x01(\x04R\x06feePpm\x12=\n" +
@@ -8123,7 +8135,8 @@ const file_client_proto_rawDesc = "" +
 	"\x11easy_asset_params\x18\x19 \x03(\v21.looprpc.LiquidityParameters.EasyAssetParamsEntryR\x0feasyAssetParams\x122\n" +
 	"\x15fast_swap_publication\x18\x1a \x01(\bR\x13fastSwapPublication\x12?\n" +
 	"\x1ceasy_autoloop_excluded_peers\x18\x1b \x03(\fR\x19easyAutoloopExcludedPeers\x12;\n" +
-	"\x0eloop_in_source\x18\x1c \x01(\x0e2\x15.looprpc.LoopInSourceR\floopInSource\x1ad\n" +
+	"\x0eloop_in_source\x18\x1c \x01(\x0e2\x15.looprpc.LoopInSourceR\floopInSource\x12=\n" +
+	"\x1bloop_out_htlc_confirmations\x18\x1d \x01(\x05R\x18loopOutHtlcConfirmations\x1ad\n" +
 	"\x14EasyAssetParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x126\n" +
 	"\x05value\x18\x02 \x01(\v2 .looprpc.EasyAssetAutoloopParamsR\x05value:\x028\x01\"h\n" +

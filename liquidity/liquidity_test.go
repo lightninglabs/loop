@@ -488,6 +488,68 @@ func TestRestoreParamsWrongNetworkDestAddr(t *testing.T) {
 	require.Empty(t, req.AutoloopDestAddress)
 }
 
+// TestRestoreParamsLoopOutHtlcConfsOutOfRange verifies that loopd starts with
+// the default loop out htlc confirmations when the saved value is outside the
+// allowed range, instead of failing to start.
+func TestRestoreParamsLoopOutHtlcConfsOutOfRange(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var (
+		paramsLock  sync.Mutex
+		paramsBytes []byte
+	)
+	cfg, _ := newTestConfig()
+	cfg.AutoloopTicker = ticker.NewForce(DefaultAutoloopTicker)
+	cfg.FetchLiquidityParams = func(context.Context) ([]byte, error) {
+		paramsLock.Lock()
+		defer paramsLock.Unlock()
+
+		return paramsBytes, nil
+	}
+	cfg.PutLiquidityParams = func(_ context.Context, data []byte) error {
+		paramsLock.Lock()
+		defer paramsLock.Unlock()
+
+		paramsBytes = data
+
+		return nil
+	}
+	manager := NewManager(cfg)
+
+	req, err := ParametersToRpc(defaultParameters)
+	require.NoError(t, err)
+	req.LoopOutHtlcConfirmations = MaxLoopOutHtlcConfirmations + 1
+	req.AutoMaxInFlight = 3
+	require.NoError(t, manager.saveParams(ctx, req))
+
+	// The manager restores the other params and keeps running. It would
+	// return at once if it failed to restore them.
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- manager.Run(ctx)
+	}()
+
+	select {
+	case err := <-runErr:
+		t.Fatalf("manager stopped: %v", err)
+
+	case <-time.After(time.Second):
+	}
+
+	require.Eventually(t, func() bool {
+		return manager.GetParameters().MaxAutoInFlight == 3
+	}, defaultEventuallyTimeout, defaultEventuallyInterval)
+	require.Zero(t, manager.GetParameters().LoopOutHtlcConfirmations)
+
+	req, err = manager.loadParams(ctx)
+	require.NoError(t, err)
+	require.Zero(t, req.LoopOutHtlcConfirmations)
+
+	cancel()
+	require.ErrorIs(t, <-runErr, context.Canceled)
+}
+
 // restoreTestTimeout bounds the waits in the param restore tests.
 const restoreTestTimeout = 5 * time.Second
 

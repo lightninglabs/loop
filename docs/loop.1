@@ -335,6 +335,9 @@ update the parameters set for the liquidity manager
 \fB--loopinsource\fP="": the loop-in source to use for autoloop rules: wallet or static-address. Static-address requires loopd --experimental.
 
 .PP
+\fB--loopout_htlc_confs\fP="": the number of confirmations (in blocks) that autoloop requires for the htlc of a loop out before it reveals the preimage, at most 6. (default: 1)
+
+.PP
 \fB--maxamt\fP="": the maximum amount in satoshis that the autoloop client will dispatch per-swap. (default: 0)
 
 .PP
