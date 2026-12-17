@@ -238,6 +238,12 @@ type batch struct {
 	// sweeps store the sweeps that this batch currently contains.
 	sweeps map[wire.OutPoint]sweep
 
+	// purgedOutpoints has the outpoints of the sweeps that
+	// purgeTimedOutSweeps removed from the batch. The DB keeps them in this
+	// batch until they are stored with their new batch, so getOrderedSweeps
+	// skips them.
+	purgedOutpoints map[wire.OutPoint]struct{}
+
 	// admissionPaused keeps new sweeps out of a batch until it has
 	// successfully built a transaction. Existing sweeps can still be
 	// refreshed. This is also set on restore, before the first retry.
@@ -536,6 +542,25 @@ func (b *batch) checkSweepToAdd(_ context.Context, sweep *sweep) (bool, error) {
 	if b.state != Open {
 		return false, fmt.Errorf("the batch state (%v) is not open",
 			b.state)
+	}
+
+	// A sweep that reached its timeout must not join a non-empty batch,
+	// because the batch only watches its primary sweep for spends. Such a
+	// sweep gets a batch of its own, where it is the primary sweep.
+	if len(b.sweeps) != 0 && b.timedOut(sweep) {
+		return false, fmt.Errorf("sweep %x reached its timeout %d at "+
+			"height %d", sweep.swapHash[:6], sweep.timeout,
+			b.currentHeight)
+	}
+
+	// Don't add sweeps to a batch whose primary sweep reached its timeout
+	// either. If the swap server spends it via the timeout path, the batch
+	// stops publishing until that spend confirms.
+	primary, ok := b.sweeps[b.primarySweepID]
+	if ok && b.timedOut(&primary) {
+		return false, fmt.Errorf("primary sweep %x of the batch "+
+			"reached its timeout %d at height %d",
+			primary.swapHash[:6], primary.timeout, b.currentHeight)
 	}
 
 	// If this batch contains a single sweep that spends to a non-wallet
@@ -849,6 +874,32 @@ func (b *batch) sweepExists(outpoint wire.OutPoint) bool {
 	return ok
 }
 
+// greedyFeeDetails returns the fee details of the batch for the greedy batch
+// selection, and false if the batch can't take another sweep because it is
+// full or shutting down. It reads the batch from its event loop, because the
+// batch updates its sweeps and fee rate there while it publishes.
+func (b *batch) greedyFeeDetails() (feeDetails, bool, error) {
+	done, err := b.scheduleNextCall()
+	defer done()
+	if err != nil {
+		return feeDetails{}, false, nil
+	}
+
+	// Enforce MaxSweepsPerBatch. If there are already too many sweeps in
+	// the batch, do not add another sweep to prevent the tx from becoming
+	// non-standard.
+	if len(b.sweeps) >= MaxSweepsPerBatch {
+		return feeDetails{}, false, nil
+	}
+
+	details, err := estimateBatchWeight(b)
+	if err != nil {
+		return feeDetails{}, false, err
+	}
+
+	return details, true, nil
+}
+
 // Wait waits for the batch to gracefully stop.
 func (b *batch) Wait() {
 	b.Infof("Stopping")
@@ -1023,6 +1074,10 @@ func (b *batch) Run(ctx context.Context) error {
 				continue
 			}
 
+			// Drop the sweeps that the swap server can already
+			// spend via the timeout path before building the tx.
+			b.purgeTimedOutSweeps(ctx)
+
 			// Update feerate of sweeps. This is normally done by
 			// AddSweep, but it may not be called after the sweep
 			// is confirmed, but fresh feerate is still needed to
@@ -1110,6 +1165,69 @@ func (b *batch) updateFeeRate(ctx context.Context) {
 			b.rbfCache.FeeRate, s.minFeeRate)
 		b.rbfCache.FeeRate = s.minFeeRate
 	}
+}
+
+// timedOut returns true if the swap server can already spend the sweep's HTLC
+// via the timeout path, i.e. its timeout tx is valid in the next block.
+// Presigned sweeps are never timed out, since only we can spend them.
+func (b *batch) timedOut(s *sweep) bool {
+	return !s.presigned && b.currentHeight >= s.timeout
+}
+
+// purgeTimedOutSweeps removes the sweeps that reached their timeout from the
+// batch and feeds them back to the batcher, keeping the sweeps of the primary
+// swap. The batch only watches its primary sweep for spends, so it would not
+// notice if the swap server spent such a sweep via the timeout path, and it
+// would keep publishing a tx with the spent input. Back in the batcher, each
+// sweep becomes the primary sweep of a new batch, which watches its spend.
+// This method must be called from the event loop.
+func (b *batch) purgeTimedOutSweeps(ctx context.Context) {
+	primarySwap := b.sweeps[b.primarySweepID].swapHash
+
+	var purgeList []SweepRequest
+	for outpoint, s := range b.sweeps {
+		if s.swapHash == primarySwap || !b.timedOut(&s) {
+			continue
+		}
+
+		b.Infof("Purging sweep %v of swap %x: it reached its timeout "+
+			"%d at height %d", outpoint, s.swapHash[:6], s.timeout,
+			b.currentHeight)
+
+		delete(b.sweeps, outpoint)
+		if b.purgedOutpoints == nil {
+			b.purgedOutpoints = make(map[wire.OutPoint]struct{})
+		}
+		b.purgedOutpoints[outpoint] = struct{}{}
+
+		purgeList = append(purgeList, SweepRequest{
+			SwapHash: s.swapHash,
+			Inputs: []Input{{
+				Outpoint: s.outpoint,
+				Value:    s.value,
+			}},
+			Notifier: s.notifier,
+		})
+	}
+
+	if len(purgeList) == 0 {
+		return
+	}
+
+	// Feed the sweeps back to the batcher the same way handleConf does.
+	// AddSweep waits for the batcher, which may call this batch, so don't
+	// block the event loop on it.
+	go func() {
+		ctx := context.WithoutCancel(ctx)
+
+		for _, sweepReq := range purgeList {
+			err := b.purger(ctx, &sweepReq)
+			if err != nil {
+				b.Errorf("unable to purge sweep group %x: %v",
+					sweepReq.SwapHash[:6], err)
+			}
+		}
+	}()
 }
 
 // testRunInEventLoop runs a function in the event loop blocking until

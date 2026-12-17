@@ -1047,6 +1047,17 @@ func (b *Batcher) handleSweeps(ctx context.Context, sweeps []*sweep,
 				return err
 			}
 
+			// The batch may have dropped the sweep after
+			// sweepExists, because the sweep reached its timeout.
+			// Then add it as a new sweep below. This also happens
+			// if the batch stopped between the two calls, since
+			// sweepExists then returns false. That is fine: as
+			// with ErrBatchShuttingDown above, the code below
+			// checks the sweep's status first.
+			if !accepted && !batch.sweepExists(sweep.outpoint) {
+				break
+			}
+
 			if !accepted {
 				return fmt.Errorf("existing sweep %x was not "+
 					"accepted by batch %d",

@@ -296,7 +296,7 @@ func testSweepBatcherBatchCreation(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -343,7 +343,7 @@ func testSweepBatcherBatchCreation(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -389,7 +389,7 @@ func testSweepBatcherBatchCreation(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 1,
 			AmountRequested: 3333,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2290,7 +2290,7 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2318,7 +2318,7 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2349,7 +2349,7 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 3333,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2509,6 +2509,722 @@ func testSweepBatcherSweepReentry(t *testing.T, store testStore,
 	require.Equal(t, b1.state, Open)
 }
 
+// testSweepBatcherTimedOutSweep tests that a non-primary sweep is moved to a
+// batch of its own once it reaches its timeout, so that a spend of it via the
+// timeout path is detected and doesn't block the primary sweep.
+func testSweepBatcherTimedOutSweep(t *testing.T, store testStore,
+	batcherStore testBatcherStore) {
+
+	// Give the waits below time to report their own failure first.
+	defer test.Guard(t, test.WithGuardTimeout(time.Minute))()
+
+	lnd := test.NewMockLnd()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	const (
+		primaryTimeout   = 900
+		secondaryTimeout = 700
+	)
+
+	op1 := wire.OutPoint{
+		Hash:  chainhash.Hash{1, 1},
+		Index: 1,
+	}
+	op2 := wire.OutPoint{
+		Hash:  chainhash.Hash{2, 2},
+		Index: 2,
+	}
+
+	hasInput := func(tx *wire.MsgTx, op wire.OutPoint) bool {
+		for _, txIn := range tx.TxIn {
+			if txIn.PreviousOutPoint == op {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	// Once the server spent the secondary HTLC, reject any tx spending it,
+	// like lnd does.
+	var refunded atomic.Bool
+	lnd.PublishHandler = func(_ context.Context, tx *wire.MsgTx,
+		_ string) error {
+
+		if refunded.Load() && hasInput(tx, op2) {
+			return errors.New("output already spent")
+		}
+
+		return nil
+	}
+
+	sweepStore, err := NewSweepFetcherFromSwapStore(store, lnd.ChainParams)
+	require.NoError(t, err)
+
+	batcher := NewBatcher(lnd.WalletKit, lnd.ChainNotifier, lnd.Signer,
+		testMuSig2SignSweep, testVerifySchnorrSig, lnd.ChainParams,
+		batcherStore, sweepStore)
+	go func() {
+		err := batcher.Run(ctx)
+		checkBatcherError(t, err)
+	}()
+
+	sweepReq1 := SweepRequest{
+		SwapHash: lntypes.Hash{1, 1, 1},
+		Inputs: []Input{{
+			Value:    1_000_000,
+			Outpoint: op1,
+		}},
+		Notifier: &dummyNotifier,
+	}
+	swap1 := &loopdb.LoopOutContract{
+		CltvExpiry:      primaryTimeout,
+		AmountRequested: 1_000_000,
+		ProtocolVersion: loopdb.ProtocolVersionMuSig2,
+		HtlcKeys:        htlcKeys,
+
+		// Make preimage unique to pass SQL constraints.
+		Preimage: lntypes.Preimage{1},
+
+		DestAddr:        destAddr,
+		SwapInvoice:     swapInvoice,
+		SweepConfTarget: 111,
+	}
+	require.NoError(t, store.CreateLoopOut(ctx, sweepReq1.SwapHash, swap1))
+	store.AssertLoopOutStored()
+
+	spendChan2 := make(chan *SpendDetail, 1)
+	confChan2 := make(chan *ConfDetail, 1)
+	sweepReq2 := SweepRequest{
+		SwapHash: lntypes.Hash{2, 2, 2},
+		Inputs: []Input{{
+			Value:    2_000_000,
+			Outpoint: op2,
+		}},
+		Notifier: &SpendNotifier{
+			SpendChan:    spendChan2,
+			SpendErrChan: make(chan error, 1),
+			ConfChan:     confChan2,
+			ConfErrChan:  make(chan error, 1),
+			QuitChan:     make(chan bool, 1),
+		},
+	}
+	swap2 := &loopdb.LoopOutContract{
+		CltvExpiry:      secondaryTimeout,
+		AmountRequested: 2_000_000,
+		ProtocolVersion: loopdb.ProtocolVersionMuSig2,
+		HtlcKeys:        htlcKeys,
+
+		// Make preimage unique to pass SQL constraints.
+		Preimage: lntypes.Preimage{2},
+
+		DestAddr:        destAddr,
+		SwapInvoice:     swapInvoice,
+		SweepConfTarget: 111,
+	}
+	require.NoError(t, store.CreateLoopOut(ctx, sweepReq2.SwapHash, swap2))
+	store.AssertLoopOutStored()
+
+	// The first sweep becomes the primary sweep of a new batch.
+	require.NoError(t, batcher.AddSweep(ctx, &sweepReq1))
+	reg1 := <-lnd.RegisterSpendChannel
+	require.Equal(t, op1, *reg1.Outpoint)
+	<-lnd.TxPublishChannel
+
+	// The second sweep has an earlier timeout and joins the batch.
+	require.NoError(t, batcher.AddSweep(ctx, &sweepReq2))
+	require.NoError(t, lnd.NotifyHeight(601))
+	tx := <-lnd.TxPublishChannel
+	require.Len(t, tx.TxIn, 2)
+	require.True(t, hasInput(tx, op1))
+	require.True(t, hasInput(tx, op2))
+
+	b := getOnlyBatch(t, ctx, batcher)
+	oldBatchID := b.id
+
+	// The server spends the second HTLC via the timeout path as soon as
+	// its timeout is reached.
+	refunded.Store(true)
+	require.NoError(t, lnd.NotifyHeight(secondaryTimeout))
+
+	// The old batch publishes a tx with the primary sweep only, and the
+	// second sweep gets a batch of its own, which watches its spend.
+	var (
+		reg2      *test.SpendRegistration
+		published bool
+	)
+	for !published || reg2 == nil {
+		select {
+		case tx := <-lnd.TxPublishChannel:
+			require.Len(t, tx.TxIn, 1)
+			require.Equal(t, op1, tx.TxIn[0].PreviousOutPoint)
+			published = true
+
+		case reg2 = <-lnd.RegisterSpendChannel:
+			require.Equal(t, op2, *reg2.Outpoint)
+
+		case <-time.After(test.Timeout):
+			t.Fatalf("timed out sweep was not moved to a new " +
+				"batch")
+		}
+	}
+
+	// The sweep belongs to the new batch in the DB, so a restart does not
+	// load it into the old batch.
+	require.Eventually(t, func() bool {
+		parent, err := batcherStore.GetParentBatch(ctx, op2)
+		if err != nil {
+			return false
+		}
+
+		return parent.ID != oldBatchID
+	}, test.Timeout, eventuallyCheckFrequency)
+	oldSweeps, err := batcherStore.FetchBatchSweeps(ctx, oldBatchID)
+	require.NoError(t, err)
+	require.Len(t, oldSweeps, 1)
+	require.Equal(t, op1, oldSweeps[0].Outpoint)
+
+	// Deliver the spend of the second HTLC by the server's timeout tx.
+	refundTx := &wire.MsgTx{
+		Version:  2,
+		LockTime: secondaryTimeout,
+		TxIn: []*wire.TxIn{{
+			PreviousOutPoint: op2,
+		}},
+		TxOut: []*wire.TxOut{{
+			Value:    1_999_000,
+			PkScript: []byte{4, 5, 6},
+		}},
+	}
+	refundTxHash := refundTx.TxHash()
+	reg2.SpendChannel <- &chainntnfs.SpendDetail{
+		SpentOutPoint:     &op2,
+		SpendingTx:        refundTx,
+		SpenderTxHash:     &refundTxHash,
+		SpenderInputIndex: 0,
+		SpendingHeight:    secondaryTimeout + 1,
+	}
+
+	// The swap of the second sweep learns about the spend.
+	select {
+	case spend := <-spendChan2:
+		require.Equal(t, refundTxHash, spend.Tx.TxHash())
+
+	case <-time.After(test.Timeout):
+		t.Fatalf("spend of timed out sweep was not reported")
+	}
+
+	// Confirm the server's tx.
+	<-lnd.RegisterConfChannel
+	lnd.ConfChannel <- &chainntnfs.TxConfirmation{
+		Tx: refundTx,
+	}
+
+	select {
+	case conf := <-confChan2:
+		require.Equal(t, refundTxHash, conf.Tx.TxHash())
+
+	case <-time.After(test.Timeout):
+		t.Fatalf("confirmation of timed out sweep was not reported")
+	}
+}
+
+// storeTimedOutTestSwap stores a loop out swap for the timed out sweep tests.
+func storeTimedOutTestSwap(t *testing.T, store testStore, hash lntypes.Hash,
+	cltvExpiry int32, amount btcutil.Amount) {
+
+	swap := &loopdb.LoopOutContract{
+		CltvExpiry:      cltvExpiry,
+		AmountRequested: amount,
+		ProtocolVersion: loopdb.ProtocolVersionMuSig2,
+		HtlcKeys:        htlcKeys,
+
+		// Make preimage unique to pass SQL constraints.
+		Preimage: lntypes.Preimage(hash),
+
+		DestAddr:        destAddr,
+		SwapInvoice:     swapInvoice,
+		SweepConfTarget: 111,
+	}
+	require.NoError(t, store.CreateLoopOut(t.Context(), hash, swap))
+	store.AssertLoopOutStored()
+}
+
+// waitWhileRunning waits until cond returns true. It fails if the batcher
+// stops first, leaving its error in runErr.
+func waitWhileRunning(t *testing.T, runErr chan error, cond func() bool) {
+	t.Helper()
+
+	ticker := time.NewTicker(eventuallyCheckFrequency)
+	defer ticker.Stop()
+
+	timeout := time.After(test.Timeout)
+	for !cond() {
+		select {
+		case err := <-runErr:
+			runErr <- err
+			t.Fatalf("batcher stopped: %v", err)
+
+		case <-ticker.C:
+
+		case <-timeout:
+			t.Fatal("condition not met")
+		}
+	}
+}
+
+// waitSpendRegistration waits for a spend registration of the outpoint and
+// returns it. It fails if the batcher stops first, leaving its error in runErr.
+func waitSpendRegistration(t *testing.T, lnd *test.LndMockServices,
+	runErr chan error, outpoint wire.OutPoint) *test.SpendRegistration {
+
+	t.Helper()
+
+	select {
+	case reg := <-lnd.RegisterSpendChannel:
+		require.Equal(t, outpoint, *reg.Outpoint)
+
+		return reg
+
+	case err := <-runErr:
+		runErr <- err
+		t.Fatalf("batcher stopped: %v", err)
+
+	case <-time.After(test.Timeout):
+		t.Fatalf("no spend registration for %v", outpoint)
+	}
+
+	return nil
+}
+
+// stopTimedOutTestBatcher cancels the batcher and waits for it to stop,
+// draining what its batches still send to the lnd mock.
+func stopTimedOutTestBatcher(t *testing.T, cancel func(),
+	lnd *test.LndMockServices, runErr <-chan error) {
+
+	cancel()
+	for {
+		select {
+		case <-lnd.TxPublishChannel:
+		case <-lnd.RegisterSpendChannel:
+		case err := <-runErr:
+			checkBatcherError(t, err)
+			return
+		}
+	}
+}
+
+// testSweepBatcherTimedOutSweepRestart tests that a restored batch moves out
+// a sweep that reached its timeout while the client was offline, and that it
+// still handles the confirmation of its tx before the sweep is stored with its
+// new batch.
+func testSweepBatcherTimedOutSweepRestart(t *testing.T, store testStore,
+	batcherStore testBatcherStore) {
+
+	runTimedOutSweepRestart(t, store, batcherStore, false)
+}
+
+// testSweepBatcherTimedOutSweepOldTx tests the same as
+// testSweepBatcherTimedOutSweepRestart, but the tx that confirms is the one
+// from before the restart, which also spends the timed out sweep. The batcher
+// must keep running and both sweeps must complete.
+func testSweepBatcherTimedOutSweepOldTx(t *testing.T, store testStore,
+	batcherStore testBatcherStore) {
+
+	runTimedOutSweepRestart(t, store, batcherStore, true)
+}
+
+// runTimedOutSweepRestart runs testSweepBatcherTimedOutSweepRestart, or
+// testSweepBatcherTimedOutSweepOldTx if oldTxConfirms is set.
+func runTimedOutSweepRestart(t *testing.T, store testStore,
+	batcherStore testBatcherStore, oldTxConfirms bool) {
+
+	defer test.Guard(t, test.WithGuardTimeout(time.Minute))()
+
+	lnd := test.NewMockLnd()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var (
+		op1   = wire.OutPoint{Hash: chainhash.Hash{1, 1}, Index: 1}
+		op2   = wire.OutPoint{Hash: chainhash.Hash{2, 2}, Index: 2}
+		hash1 = lntypes.Hash{1, 1, 1}
+		hash2 = lntypes.Hash{2, 2, 2}
+	)
+
+	// The mock chain starts at height 600, so the second sweep has reached
+	// its timeout.
+	storeTimedOutTestSwap(t, store, hash1, 2000, 1_000_000)
+	storeTimedOutTestSwap(t, store, hash2, 600, 2_000_000)
+
+	// Store a batch with both sweeps, as before the restart. The first
+	// sweep is the primary sweep.
+	batchID, err := batcherStore.InsertSweepBatch(ctx, &dbBatch{
+		MaxTimeoutDistance: defaultMaxTimeoutDistance,
+	})
+	require.NoError(t, err)
+	require.NoError(t, batcherStore.UpsertSweep(ctx, &dbSweep{
+		BatchID:  batchID,
+		SwapHash: hash1,
+		Outpoint: op1,
+		Amount:   1_000_000,
+	}))
+	require.NoError(t, batcherStore.UpsertSweep(ctx, &dbSweep{
+		BatchID:  batchID,
+		SwapHash: hash2,
+		Outpoint: op2,
+		Amount:   2_000_000,
+	}))
+
+	sweepStore, err := NewSweepFetcherFromSwapStore(store, lnd.ChainParams)
+	require.NoError(t, err)
+
+	batcher := NewBatcher(lnd.WalletKit, lnd.ChainNotifier, lnd.Signer,
+		testMuSig2SignSweep, testVerifySchnorrSig, lnd.ChainParams,
+		batcherStore, sweepStore)
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- batcher.Run(ctx)
+	}()
+	defer stopTimedOutTestBatcher(t, cancel, lnd, runErr)
+
+	// The restored batch publishes a tx without the timed out sweep.
+	reg1 := <-lnd.RegisterSpendChannel
+	require.Equal(t, op1, *reg1.Outpoint)
+	tx := <-lnd.TxPublishChannel
+	require.Len(t, tx.TxIn, 1)
+	require.Equal(t, op1, tx.TxIn[0].PreviousOutPoint)
+
+	// Or the tx published before the restart, with both sweeps, confirms.
+	if oldTxConfirms {
+		tx = &wire.MsgTx{
+			Version: 2,
+			TxIn: []*wire.TxIn{
+				{PreviousOutPoint: op1},
+				{PreviousOutPoint: op2},
+			},
+			TxOut: []*wire.TxOut{{
+				Value:    2_990_000,
+				PkScript: []byte{0x51, 0x20, 1, 2, 3},
+			}},
+		}
+	}
+
+	// The tx confirms. The new batch of the timed out sweep can't register
+	// its spend yet, so the sweep is still in the old batch in the DB.
+	txHash := tx.TxHash()
+	reg1.SpendChannel <- &chainntnfs.SpendDetail{
+		SpentOutPoint:     &op1,
+		SpendingTx:        tx,
+		SpenderTxHash:     &txHash,
+		SpenderInputIndex: 0,
+		SpendingHeight:    601,
+	}
+	<-lnd.RegisterConfChannel
+	lnd.ConfChannel <- &chainntnfs.TxConfirmation{
+		Tx: tx,
+	}
+
+	waitWhileRunning(t, runErr, func() bool {
+		parent, err := batcherStore.GetParentBatch(ctx, op1)
+
+		return err == nil && parent.Confirmed
+	})
+	done, err := batcherStore.GetSweepStatus(ctx, op1)
+	require.NoError(t, err)
+	require.True(t, done)
+
+	// The old batch doesn't complete the timed out sweep, even if its tx
+	// spent it.
+	done, err = batcherStore.GetSweepStatus(ctx, op2)
+	require.NoError(t, err)
+	require.False(t, done)
+
+	// The timed out sweep is stored with its new batch.
+	reg2 := waitSpendRegistration(t, lnd, runErr, op2)
+	waitWhileRunning(t, runErr, func() bool {
+		parent, err := batcherStore.GetParentBatch(ctx, op2)
+
+		return err == nil && parent.ID != batchID
+	})
+
+	if !oldTxConfirms {
+		return
+	}
+
+	// The new batch sees that the old tx spent the sweep and completes it.
+	go func() {
+		for {
+			select {
+			case <-lnd.TxPublishChannel:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	reg2.SpendChannel <- &chainntnfs.SpendDetail{
+		SpentOutPoint:     &op2,
+		SpendingTx:        tx,
+		SpenderTxHash:     &txHash,
+		SpenderInputIndex: 1,
+		SpendingHeight:    601,
+	}
+	<-lnd.RegisterConfChannel
+	lnd.ConfChannel <- &chainntnfs.TxConfirmation{
+		Tx: tx,
+	}
+
+	waitWhileRunning(t, runErr, func() bool {
+		done, err := batcherStore.GetSweepStatus(ctx, op2)
+		if err != nil || !done {
+			return false
+		}
+		parent, err := batcherStore.GetParentBatch(ctx, op2)
+
+		return err == nil && parent.Confirmed && parent.ID != batchID
+	})
+}
+
+// failingSweepFetcher is a SweepFetcher that fails for one outpoint while
+// fail is set.
+type failingSweepFetcher struct {
+	SweepFetcher
+
+	outpoint wire.OutPoint
+	fail     atomic.Bool
+	failed   chan struct{}
+}
+
+// FetchSweep returns an error for the outpoint while fail is set, and the
+// sweep info from the wrapped fetcher otherwise.
+func (f *failingSweepFetcher) FetchSweep(ctx context.Context,
+	hash lntypes.Hash, outpoint wire.OutPoint) (*SweepInfo, error) {
+
+	if f.fail.Load() && outpoint == f.outpoint {
+		select {
+		case f.failed <- struct{}{}:
+		default:
+		}
+
+		return nil, errors.New("fetch failed")
+	}
+
+	return f.SweepFetcher.FetchSweep(ctx, hash, outpoint)
+}
+
+// testSweepBatcherTimedOutSweepPurgeFails tests that if a timed out sweep
+// can't be fed back to the batcher, its old batch still handles the
+// confirmation of its tx, and the swap's next re-add moves the sweep to a new
+// batch.
+func testSweepBatcherTimedOutSweepPurgeFails(t *testing.T, store testStore,
+	batcherStore testBatcherStore) {
+
+	defer test.Guard(t, test.WithGuardTimeout(time.Minute))()
+
+	lnd := test.NewMockLnd()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var (
+		op1   = wire.OutPoint{Hash: chainhash.Hash{1, 1}, Index: 1}
+		op2   = wire.OutPoint{Hash: chainhash.Hash{2, 2}, Index: 2}
+		hash1 = lntypes.Hash{1, 1, 1}
+		hash2 = lntypes.Hash{2, 2, 2}
+	)
+	storeTimedOutTestSwap(t, store, hash1, 900, 1_000_000)
+	storeTimedOutTestSwap(t, store, hash2, 700, 2_000_000)
+
+	sweepStore, err := NewSweepFetcherFromSwapStore(store, lnd.ChainParams)
+	require.NoError(t, err)
+	fetcher := &failingSweepFetcher{
+		SweepFetcher: sweepStore,
+		outpoint:     op2,
+		failed:       make(chan struct{}, 1),
+	}
+
+	batcher := NewBatcher(lnd.WalletKit, lnd.ChainNotifier, lnd.Signer,
+		testMuSig2SignSweep, testVerifySchnorrSig, lnd.ChainParams,
+		batcherStore, fetcher)
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- batcher.Run(ctx)
+	}()
+	defer stopTimedOutTestBatcher(t, cancel, lnd, runErr)
+
+	sweepReq1 := SweepRequest{
+		SwapHash: hash1,
+		Inputs:   []Input{{Value: 1_000_000, Outpoint: op1}},
+		Notifier: &dummyNotifier,
+	}
+	sweepReq2 := SweepRequest{
+		SwapHash: hash2,
+		Inputs:   []Input{{Value: 2_000_000, Outpoint: op2}},
+		Notifier: &dummyNotifier,
+	}
+
+	require.NoError(t, batcher.AddSweep(ctx, &sweepReq1))
+	reg1 := <-lnd.RegisterSpendChannel
+	require.Equal(t, op1, *reg1.Outpoint)
+	<-lnd.TxPublishChannel
+
+	require.NoError(t, batcher.AddSweep(ctx, &sweepReq2))
+	require.NoError(t, lnd.NotifyHeight(601))
+	tx := <-lnd.TxPublishChannel
+	require.Len(t, tx.TxIn, 2)
+
+	oldBatchID := getOnlyBatch(t, ctx, batcher).id
+
+	// The second sweep reaches its timeout and is purged, but feeding it
+	// back to the batcher fails.
+	fetcher.fail.Store(true)
+	require.NoError(t, lnd.NotifyHeight(700))
+	tx = <-lnd.TxPublishChannel
+	require.Len(t, tx.TxIn, 1)
+	require.Equal(t, op1, tx.TxIn[0].PreviousOutPoint)
+	<-fetcher.failed
+
+	// The tx of the old batch confirms.
+	txHash := tx.TxHash()
+	reg1.SpendChannel <- &chainntnfs.SpendDetail{
+		SpentOutPoint:     &op1,
+		SpendingTx:        tx,
+		SpenderTxHash:     &txHash,
+		SpenderInputIndex: 0,
+		SpendingHeight:    701,
+	}
+	<-lnd.RegisterConfChannel
+	lnd.ConfChannel <- &chainntnfs.TxConfirmation{
+		Tx: tx,
+	}
+
+	waitWhileRunning(t, runErr, func() bool {
+		parent, err := batcherStore.GetParentBatch(ctx, op1)
+
+		return err == nil && parent.Confirmed
+	})
+
+	// The swap re-adds the second sweep, which gets a batch of its own.
+	fetcher.fail.Store(false)
+	require.NoError(t, batcher.AddSweep(ctx, &sweepReq2))
+	waitSpendRegistration(t, lnd, runErr, op2)
+	waitWhileRunning(t, runErr, func() bool {
+		parent, err := batcherStore.GetParentBatch(ctx, op2)
+
+		return err == nil && parent.ID != oldBatchID
+	})
+}
+
+// testSweepBatcherTimedOutSweepReadd tests that a swap's re-add of a sweep
+// that its batch purges right after the batcher found it there moves the sweep
+// to a new batch instead of stopping the batcher.
+func testSweepBatcherTimedOutSweepReadd(t *testing.T, store testStore,
+	batcherStore testBatcherStore) {
+
+	defer test.Guard(t, test.WithGuardTimeout(time.Minute))()
+
+	lnd := test.NewMockLnd()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var (
+		op1   = wire.OutPoint{Hash: chainhash.Hash{1, 1}, Index: 1}
+		op2   = wire.OutPoint{Hash: chainhash.Hash{2, 2}, Index: 2}
+		hash1 = lntypes.Hash{1, 1, 1}
+		hash2 = lntypes.Hash{2, 2, 2}
+	)
+	storeTimedOutTestSwap(t, store, hash1, 900, 1_000_000)
+	storeTimedOutTestSwap(t, store, hash2, 700, 2_000_000)
+
+	sweepStore, err := NewSweepFetcherFromSwapStore(store, lnd.ChainParams)
+	require.NoError(t, err)
+
+	batcher := NewBatcher(lnd.WalletKit, lnd.ChainNotifier, lnd.Signer,
+		testMuSig2SignSweep, testVerifySchnorrSig, lnd.ChainParams,
+		batcherStore, sweepStore)
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- batcher.Run(ctx)
+	}()
+	defer stopTimedOutTestBatcher(t, cancel, lnd, runErr)
+	<-batcher.initDone
+
+	// Add a batch with both sweeps at the second sweep's timeout. The test
+	// serves its calls instead of an event loop, to run the purge between
+	// two of them.
+	b := NewBatch(
+		batcher.newBatchConfig(defaultMaxTimeoutDistance),
+		batcher.newBatchKit(),
+	)
+	_, err = b.insertAndAcquireID(ctx)
+	require.NoError(t, err)
+
+	purged := make(chan *SweepRequest, 1)
+	b.purger = func(_ context.Context, req *SweepRequest) error {
+		purged <- req
+		return nil
+	}
+	b.currentHeight = 700
+	b.primarySweepID = op1
+	b.sweeps[op1] = sweep{
+		swapHash: hash1,
+		outpoint: op1,
+		value:    1_000_000,
+		timeout:  900,
+	}
+	b.sweeps[op2] = sweep{
+		swapHash: hash2,
+		outpoint: op2,
+		value:    2_000_000,
+		timeout:  700,
+	}
+	for _, s := range b.sweeps {
+		require.NoError(t, b.persistSweep(ctx, s, false))
+	}
+	batcher.testRunInEventLoop(ctx, func() {
+		batcher.batches[b.id] = b
+	})
+	defer close(b.finished)
+
+	// The swap re-adds the second sweep. The batcher finds it in the batch.
+	// The test serves exactly one call here, the sweepExists of
+	// handleSweeps, so that the purge runs before addSweeps. If
+	// handleSweeps ever looks up and updates the sweep in one call, that
+	// race is gone and this test must change with it.
+	sweepReq2 := SweepRequest{
+		SwapHash: hash2,
+		Inputs:   []Input{{Value: 2_000_000, Outpoint: op2}},
+		Notifier: &dummyNotifier,
+	}
+	require.NoError(t, batcher.AddSweep(ctx, &sweepReq2))
+	<-b.callEnter
+	<-b.callLeave
+
+	// The batch purges the sweep before the batcher adds it again.
+	b.purgeTimedOutSweeps(ctx)
+	require.Equal(t, hash2, (<-purged).SwapHash)
+
+	go func() {
+		for {
+			select {
+			case <-b.callEnter:
+				<-b.callLeave
+
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	// The sweep gets a batch of its own.
+	waitSpendRegistration(t, lnd, runErr, op2)
+	waitWhileRunning(t, runErr, func() bool {
+		parent, err := batcherStore.GetParentBatch(ctx, op2)
+
+		return err == nil && parent.ID != b.id
+	})
+}
+
 // testSweepBatcherGroup tests adding a group of UTXOs with the same swap hash
 // to the batcher.
 func testSweepBatcherGroup(t *testing.T, store testStore,
@@ -2638,7 +3354,7 @@ func testSweepBatcherNonWalletAddr(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2685,7 +3401,7 @@ func testSweepBatcherNonWalletAddr(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2731,7 +3447,7 @@ func testSweepBatcherNonWalletAddr(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2858,7 +3574,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1111,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2885,7 +3601,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 1,
 			AmountRequested: 2222,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2915,7 +3631,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap3 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance - 3,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance - 3,
 			AmountRequested: 3333,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2946,7 +3662,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap4 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 1,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 1,
 			AmountRequested: 444,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -2976,7 +3692,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap5 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 5,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 5,
 			AmountRequested: 555,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -3006,7 +3722,7 @@ func testSweepBatcherComposite(t *testing.T, store testStore,
 
 	swap6 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111 + defaultMaxTimeoutDistance + 6,
+			CltvExpiry:      1111 + defaultMaxTimeoutDistance + 6,
 			AmountRequested: 666,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -3421,8 +4137,8 @@ func testHandleSweepTwice(t *testing.T, backend testStore,
 	// Wait for the batcher to be initialized.
 	<-batcher.initDone
 
-	const shortCltv = 111
-	const longCltv = 111 + defaultMaxTimeoutDistance + 6
+	const shortCltv = 1111
+	const longCltv = 1111 + defaultMaxTimeoutDistance + 6
 
 	// Create two sweep requests with CltvExpiry distant from each other
 	// to go assigned to separate batches.
@@ -4277,7 +4993,7 @@ func testSweepBatcherCloseDuringAdding(t *testing.T, store testStore,
 		// Create a swap contract.
 		swap := &loopdb.LoopOutContract{
 			SwapContract: loopdb.SwapContract{
-				CltvExpiry:      111,
+				CltvExpiry:      1111,
 				AmountRequested: 1111,
 
 				// Make preimage unique to pass SQL constraints.
@@ -5150,7 +5866,7 @@ func testWithMixedBatch(t *testing.T, store testStore,
 		sweepInfo := &SweepInfo{
 			Preimage:               preimages[i],
 			ConfTarget:             confTarget,
-			Timeout:                111,
+			Timeout:                1111,
 			SwapInvoicePaymentAddr: *swapPaymentAddr,
 			ProtocolVersion:        loopdb.ProtocolVersionMuSig2,
 			HTLCKeys:               htlcKeys,
@@ -5323,7 +6039,7 @@ func testWithMixedBatchCustom(t *testing.T, store testStore,
 			NonCoopHint: nonCoopHints[i],
 
 			ConfTarget:             confTarget,
-			Timeout:                111,
+			Timeout:                1111,
 			SwapInvoicePaymentAddr: *swapPaymentAddr,
 			ProtocolVersion:        loopdb.ProtocolVersionMuSig2,
 			HTLCKeys:               htlcKeys,
@@ -5651,7 +6367,7 @@ func testFeeRateGrows(t *testing.T, store testStore,
 
 	swap1 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -5717,7 +6433,7 @@ func testFeeRateGrows(t *testing.T, store testStore,
 
 	swap2 := &loopdb.LoopOutContract{
 		SwapContract: loopdb.SwapContract{
-			CltvExpiry:      111,
+			CltvExpiry:      1111,
 			AmountRequested: 1_000_000,
 			ProtocolVersion: loopdb.ProtocolVersionMuSig2,
 			HtlcKeys:        htlcKeys,
@@ -5833,6 +6549,37 @@ func TestMaxSweepsPerBatch(t *testing.T) {
 // gets confirmed the sweep leftovers are sent back to the batcher.
 func TestSweepBatcherSweepReentry(t *testing.T) {
 	runTests(t, testSweepBatcherSweepReentry)
+}
+
+// TestSweepBatcherTimedOutSweep tests that a non-primary sweep is moved to a
+// batch of its own once it reaches its timeout.
+func TestSweepBatcherTimedOutSweep(t *testing.T) {
+	runTests(t, testSweepBatcherTimedOutSweep)
+}
+
+// TestSweepBatcherTimedOutSweepRestart tests that a restored batch moves out a
+// timed out sweep and handles the confirmation of its tx.
+func TestSweepBatcherTimedOutSweepRestart(t *testing.T) {
+	runTests(t, testSweepBatcherTimedOutSweepRestart)
+}
+
+// TestSweepBatcherTimedOutSweepOldTx tests that a restored batch handles the
+// confirmation of its old tx, which also spends a sweep it moved out, and that
+// the moved sweep completes in its new batch.
+func TestSweepBatcherTimedOutSweepOldTx(t *testing.T) {
+	runTests(t, testSweepBatcherTimedOutSweepOldTx)
+}
+
+// TestSweepBatcherTimedOutSweepPurgeFails tests that a batch handles the
+// confirmation of its tx if a purged sweep can't be fed back to the batcher.
+func TestSweepBatcherTimedOutSweepPurgeFails(t *testing.T) {
+	runTests(t, testSweepBatcherTimedOutSweepPurgeFails)
+}
+
+// TestSweepBatcherTimedOutSweepReadd tests that a re-add of a sweep that its
+// batch purges meanwhile moves the sweep to a new batch.
+func TestSweepBatcherTimedOutSweepReadd(t *testing.T) {
+	runTests(t, testSweepBatcherTimedOutSweepReadd)
 }
 
 // TestSweepBatcherGroup tests adding a group of UTXOs with the same swap hash

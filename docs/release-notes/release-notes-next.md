@@ -47,6 +47,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   asset witness before declaring it, recognize annex spends, and report a
   reorg during outcome verification as retryable.
 
+* Fixed a loop out sweep that could stay unconfirmed when it shared a batch
+  with the sweep of another swap that had reached its HTLC timeout. A sweep
+  that reaches its timeout now moves to a batch of its own.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
