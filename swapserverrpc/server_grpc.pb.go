@@ -37,6 +37,33 @@ type SwapServerClient interface {
 	// in order to force the creation of an l402.
 	FetchL402(ctx context.Context, in *FetchL402Request, opts ...grpc.CallOption) (*FetchL402Response, error)
 	SubscribeNotifications(ctx context.Context, in *SubscribeNotificationsRequest, opts ...grpc.CallOption) (SwapServer_SubscribeNotificationsClient, error)
+	// RejectLoopOutHtlc rejects the confirmed htlc of a loop out swap that was
+	// requested with htlc screening. The server returns a refund transaction
+	// that spends only the rejected htlc output back to the server, for the
+	// client to co-sign with MuSig2 and SIGHASH_DEFAULT.
+	//
+	// A reject is final: the client must persist it before calling this and
+	// must never reveal the preimage for the swap afterwards. The server
+	// refuses the call once it knows the preimage. The server keeps the swap
+	// payment held until the refund or a timeout sweep of the htlc is
+	// confirmed, and cancels it only then, since the client could still spend
+	// the htlc with the preimage until that point. If the client never pushes
+	// its signature, the server falls back to the timeout path.
+	//
+	// The call can be repeated, for example after a client restart. Every
+	// call starts a new MuSig2 session with fresh nonces on both sides and
+	// replaces the previous session. A nonce must never be reused.
+	//
+	// This call and PushLoopOutRefundSig return one opaque error for every
+	// failure, such as an unknown swap, a wrong payment address or a swap in
+	// the wrong state.
+	RejectLoopOutHtlc(ctx context.Context, in *RejectLoopOutHtlcReq, opts ...grpc.CallOption) (*RejectLoopOutHtlcRes, error)
+	// PushLoopOutRefundSig sends the client's partial signature for the refund
+	// transaction returned by RejectLoopOutHtlc. Before signing, the client
+	// checks that the refund transaction has exactly one input, the rejected
+	// htlc outpoint, and computes the sighash from its own view of the htlc
+	// output, not from server data alone.
+	PushLoopOutRefundSig(ctx context.Context, in *PushLoopOutRefundSigReq, opts ...grpc.CallOption) (*PushLoopOutRefundSigRes, error)
 }
 
 type swapServerClient struct {
@@ -269,6 +296,24 @@ func (x *swapServerSubscribeNotificationsClient) Recv() (*SubscribeNotifications
 	return m, nil
 }
 
+func (c *swapServerClient) RejectLoopOutHtlc(ctx context.Context, in *RejectLoopOutHtlcReq, opts ...grpc.CallOption) (*RejectLoopOutHtlcRes, error) {
+	out := new(RejectLoopOutHtlcRes)
+	err := c.cc.Invoke(ctx, "/looprpc.SwapServer/RejectLoopOutHtlc", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *swapServerClient) PushLoopOutRefundSig(ctx context.Context, in *PushLoopOutRefundSigReq, opts ...grpc.CallOption) (*PushLoopOutRefundSigRes, error) {
+	out := new(PushLoopOutRefundSigRes)
+	err := c.cc.Invoke(ctx, "/looprpc.SwapServer/PushLoopOutRefundSig", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SwapServerServer is the server API for SwapServer service.
 // All implementations must embed UnimplementedSwapServerServer
 // for forward compatibility
@@ -292,6 +337,33 @@ type SwapServerServer interface {
 	// in order to force the creation of an l402.
 	FetchL402(context.Context, *FetchL402Request) (*FetchL402Response, error)
 	SubscribeNotifications(*SubscribeNotificationsRequest, SwapServer_SubscribeNotificationsServer) error
+	// RejectLoopOutHtlc rejects the confirmed htlc of a loop out swap that was
+	// requested with htlc screening. The server returns a refund transaction
+	// that spends only the rejected htlc output back to the server, for the
+	// client to co-sign with MuSig2 and SIGHASH_DEFAULT.
+	//
+	// A reject is final: the client must persist it before calling this and
+	// must never reveal the preimage for the swap afterwards. The server
+	// refuses the call once it knows the preimage. The server keeps the swap
+	// payment held until the refund or a timeout sweep of the htlc is
+	// confirmed, and cancels it only then, since the client could still spend
+	// the htlc with the preimage until that point. If the client never pushes
+	// its signature, the server falls back to the timeout path.
+	//
+	// The call can be repeated, for example after a client restart. Every
+	// call starts a new MuSig2 session with fresh nonces on both sides and
+	// replaces the previous session. A nonce must never be reused.
+	//
+	// This call and PushLoopOutRefundSig return one opaque error for every
+	// failure, such as an unknown swap, a wrong payment address or a swap in
+	// the wrong state.
+	RejectLoopOutHtlc(context.Context, *RejectLoopOutHtlcReq) (*RejectLoopOutHtlcRes, error)
+	// PushLoopOutRefundSig sends the client's partial signature for the refund
+	// transaction returned by RejectLoopOutHtlc. Before signing, the client
+	// checks that the refund transaction has exactly one input, the rejected
+	// htlc outpoint, and computes the sighash from its own view of the htlc
+	// output, not from server data alone.
+	PushLoopOutRefundSig(context.Context, *PushLoopOutRefundSigReq) (*PushLoopOutRefundSigRes, error)
 	mustEmbedUnimplementedSwapServerServer()
 }
 
@@ -349,6 +421,12 @@ func (UnimplementedSwapServerServer) FetchL402(context.Context, *FetchL402Reques
 }
 func (UnimplementedSwapServerServer) SubscribeNotifications(*SubscribeNotificationsRequest, SwapServer_SubscribeNotificationsServer) error {
 	return status.Errorf(codes.Unimplemented, "method SubscribeNotifications not implemented")
+}
+func (UnimplementedSwapServerServer) RejectLoopOutHtlc(context.Context, *RejectLoopOutHtlcReq) (*RejectLoopOutHtlcRes, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RejectLoopOutHtlc not implemented")
+}
+func (UnimplementedSwapServerServer) PushLoopOutRefundSig(context.Context, *PushLoopOutRefundSigReq) (*PushLoopOutRefundSigRes, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PushLoopOutRefundSig not implemented")
 }
 func (UnimplementedSwapServerServer) mustEmbedUnimplementedSwapServerServer() {}
 
@@ -678,6 +756,42 @@ func (x *swapServerSubscribeNotificationsServer) Send(m *SubscribeNotificationsR
 	return x.ServerStream.SendMsg(m)
 }
 
+func _SwapServer_RejectLoopOutHtlc_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RejectLoopOutHtlcReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SwapServerServer).RejectLoopOutHtlc(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/looprpc.SwapServer/RejectLoopOutHtlc",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SwapServerServer).RejectLoopOutHtlc(ctx, req.(*RejectLoopOutHtlcReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SwapServer_PushLoopOutRefundSig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PushLoopOutRefundSigReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SwapServerServer).PushLoopOutRefundSig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/looprpc.SwapServer/PushLoopOutRefundSig",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SwapServerServer).PushLoopOutRefundSig(ctx, req.(*PushLoopOutRefundSigReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SwapServer_ServiceDesc is the grpc.ServiceDesc for SwapServer service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -740,6 +854,14 @@ var SwapServer_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "FetchL402",
 			Handler:    _SwapServer_FetchL402_Handler,
+		},
+		{
+			MethodName: "RejectLoopOutHtlc",
+			Handler:    _SwapServer_RejectLoopOutHtlc_Handler,
+		},
+		{
+			MethodName: "PushLoopOutRefundSig",
+			Handler:    _SwapServer_PushLoopOutRefundSig_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

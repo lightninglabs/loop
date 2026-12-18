@@ -76,7 +76,8 @@
           "deposit_outpoints": [],
           "asset_info": null,
           "auto_select_deposits": true,
-          "fast": false
+          "fast": false,
+          "htlc_screening": false
         }
       }
     },

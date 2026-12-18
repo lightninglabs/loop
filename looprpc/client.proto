@@ -238,6 +238,26 @@ service SwapClient {
     */
     rpc ListStaticAddresses (ListStaticAddressesRequest)
         returns (ListStaticAddressesResponse);
+
+    /*
+    ScreenLoopOutHtlcs lets a screening service accept or reject the htlc of
+    each loop out swap requested with htlc screening, before the client reveals
+    the preimage. The client sends a request once the htlc has confirmed, and
+    waits for a response that names the same swap hash and htlc outpoint until
+    the request's deadline. A rejected htlc, or one without a response by the
+    deadline, is never claimed: the client asks the server for a cooperative
+    refund, or the server takes the htlc back after it times out. Either way
+    the prepay is forfeited.
+
+    Only one stream can be open at a time; a second one fails with
+    AlreadyExists. The first response for an outpoint is final. Responses for
+    unknown swaps or outpoints, repeated responses and responses after the
+    deadline are ignored and logged. Requests still waiting for a response are
+    sent again when a new stream opens, and a new htlc outpoint for the same
+    swap, for example after a reorg, gets a new request.
+    */
+    rpc ScreenLoopOutHtlcs (stream HtlcScreeningResponse)
+        returns (stream HtlcScreeningRequest);
 }
 
 message StaticOpenChannelRequest {
@@ -413,6 +433,15 @@ message LoopOutRequest {
     use the provided RFQs to pay for the swap invoice.
     */
     AssetRfqInfo asset_rfq_info = 21;
+
+    /*
+    If set, the client screens the htlc before it reveals the preimage, using
+    the ScreenLoopOutHtlcs stream. The request fails with FailedPrecondition if
+    no screening service is connected. A rejected htlc is never claimed and
+    the prepay is forfeited. Swaps with htlc screening may have a higher swap
+    fee.
+    */
+    bool htlc_screening = 22;
 }
 
 /*
@@ -803,6 +832,60 @@ message ListSwapsResponse {
     int64 next_start_time = 2;
 }
 
+message HtlcScreeningRequest {
+    // The swap hash of the loop out swap.
+    bytes swap_hash = 1;
+
+    // The txid of the confirmed htlc funding transaction, in the byte order
+    // of its serialization (not the reversed display order).
+    bytes htlc_txid = 2;
+
+    // The index of the htlc output in the funding transaction.
+    uint32 htlc_output_index = 3;
+
+    // The htlc address.
+    string htlc_address = 4;
+
+    // The htlc amount in satoshis.
+    int64 amt = 5;
+
+    // The serialized funding transaction.
+    bytes raw_tx = 6;
+
+    // The height at which the funding transaction confirmed.
+    int32 conf_height = 7;
+
+    // The unix time in seconds by which a response is needed. Without a
+    // response by then, the client rejects the htlc. The client sets it well
+    // before htlc_expiry_height, so that it can still claim the htlc safely
+    // after an accept.
+    int64 deadline = 8;
+
+    // The block height at which the htlc times out and the server can take
+    // it back.
+    int32 htlc_expiry_height = 9;
+}
+
+message HtlcScreeningResponse {
+    // The swap hash of the request that this responds to.
+    bytes swap_hash = 1;
+
+    // Whether to accept the htlc. If false, the client rejects the htlc and
+    // never reveals the preimage.
+    bool accept = 2;
+
+    // An optional reason, logged by the client. It is truncated to 256
+    // bytes and logged quoted.
+    string reason = 3;
+
+    // The htlc_txid of the request that this responds to. A response whose
+    // outpoint does not match a pending request is ignored.
+    bytes htlc_txid = 4;
+
+    // The htlc_output_index of the request that this responds to.
+    uint32 htlc_output_index = 5;
+}
+
 // SweepHtlcRequest instructs loopd to sweep a swap HTLC.
 message SweepHtlcRequest {
     // Optional override for the sweep destination; defaults to a new address
@@ -991,6 +1074,12 @@ message QuoteRequest {
     Note that this feature is only available for static address loop in swaps.
     */
     bool fast = 11;
+
+    /*
+    Quote a loop out swap with htlc screening. This option only pertains to
+    loop out swaps.
+    */
+    bool htlc_screening = 12;
 }
 
 message InQuoteResponse {

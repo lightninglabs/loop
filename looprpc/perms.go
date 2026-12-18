@@ -62,6 +62,10 @@ var RequiredPermissions = map[string][]bakery.Op{
 		Entity: "loop",
 		Action: "out",
 	}},
+	"/looprpc.SwapClient/ScreenLoopOutHtlcs": {{
+		Entity: "loop",
+		Action: "screen",
+	}},
 	"/looprpc.SwapClient/GetLoopInTerms": {{
 		Entity: "terms",
 		Action: "read",

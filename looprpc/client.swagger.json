@@ -446,6 +446,13 @@
             "in": "query",
             "required": false,
             "type": "boolean"
+          },
+          {
+            "name": "htlc_screening",
+            "description": "Quote a loop out swap with htlc screening. This option only pertains to\nloop out swaps.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "tags": [
@@ -650,6 +657,13 @@
           {
             "name": "fast",
             "description": "If set to true the server will immediately publish the swap in exchange for\na higher fee. This can be useful if the client expects change from a swap.\nNote that this feature is only available for static address loop in swaps.",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "htlc_screening",
+            "description": "Quote a loop out swap with htlc screening. This option only pertains to\nloop out swaps.",
             "in": "query",
             "required": false,
             "type": "boolean"
@@ -2385,6 +2399,10 @@
         "asset_rfq_info": {
           "$ref": "#/definitions/looprpcAssetRfqInfo",
           "description": "The optional RFQ information to use for the swap. If set, the swap will\nuse the provided RFQs to pay for the swap invoice."
+        },
+        "htlc_screening": {
+          "type": "boolean",
+          "description": "If set, the client screens the htlc before it reveals the preimage, using\nthe ScreenLoopOutHtlcs stream. The request fails with FailedPrecondition if\nno screening service is connected. A rejected htlc is never claimed and\nthe prepay is forfeited. Swaps with htlc screening may have a higher swap\nfee."
         }
       }
     },

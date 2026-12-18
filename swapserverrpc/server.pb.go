@@ -67,6 +67,11 @@ const (
 	ProtocolVersion_HTLC_V3 ProtocolVersion = 10
 	// Enables MuSig2 signature scheme for swaps.
 	ProtocolVersion_MUSIG2 ProtocolVersion = 11
+	// The client can screen the loop out htlc before it reveals the preimage,
+	// and reject it with a cooperative refund to the server. A client sends
+	// this version on requests with htlc_screening set, and the server
+	// refuses htlc_screening on requests with a lower version.
+	ProtocolVersion_LOOP_OUT_HTLC_SCREENING ProtocolVersion = 12
 )
 
 // Enum value maps for ProtocolVersion.
@@ -84,20 +89,22 @@ var (
 		9:  "ROUTING_PLUGIN",
 		10: "HTLC_V3",
 		11: "MUSIG2",
+		12: "LOOP_OUT_HTLC_SCREENING",
 	}
 	ProtocolVersion_value = map[string]int32{
-		"LEGACY":                 0,
-		"MULTI_LOOP_OUT":         1,
-		"NATIVE_SEGWIT_LOOP_IN":  2,
-		"PREIMAGE_PUSH_LOOP_OUT": 3,
-		"USER_EXPIRY_LOOP_OUT":   4,
-		"HTLC_V2":                5,
-		"MULTI_LOOP_IN":          6,
-		"LOOP_OUT_CANCEL":        7,
-		"PROBE":                  8,
-		"ROUTING_PLUGIN":         9,
-		"HTLC_V3":                10,
-		"MUSIG2":                 11,
+		"LEGACY":                  0,
+		"MULTI_LOOP_OUT":          1,
+		"NATIVE_SEGWIT_LOOP_IN":   2,
+		"PREIMAGE_PUSH_LOOP_OUT":  3,
+		"USER_EXPIRY_LOOP_OUT":    4,
+		"HTLC_V2":                 5,
+		"MULTI_LOOP_IN":           6,
+		"LOOP_OUT_CANCEL":         7,
+		"PROBE":                   8,
+		"ROUTING_PLUGIN":          9,
+		"HTLC_V3":                 10,
+		"MUSIG2":                  11,
+		"LOOP_OUT_HTLC_SCREENING": 12,
 	}
 )
 
@@ -467,7 +474,7 @@ func (x SubscribeNotificationsRequest_ListenerVersion) Number() protoreflect.Enu
 
 // Deprecated: Use SubscribeNotificationsRequest_ListenerVersion.Descriptor instead.
 func (SubscribeNotificationsRequest_ListenerVersion) EnumDescriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{34, 0}
+	return file_server_proto_rawDescGZIP(), []int{38, 0}
 }
 
 type ServerLoopOutRequest struct {
@@ -494,8 +501,14 @@ type ServerLoopOutRequest struct {
 	// The client accepts bLIP 39 invoices and a separate payment address for
 	// authenticating swap RPCs. Older clients must receive ordinary invoices.
 	AcceptBlindedInvoices bool `protobuf:"varint,8,opt,name=accept_blinded_invoices,json=acceptBlindedInvoices,proto3" json:"accept_blinded_invoices,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The client screens the htlc funding transaction before it reveals the
+	// preimage, and may reject the htlc with RejectLoopOutHtlc. Swaps with
+	// htlc screening may be quoted a higher swap fee. Requires protocol
+	// version LOOP_OUT_HTLC_SCREENING or higher; the server refuses the
+	// request otherwise.
+	HtlcScreening bool `protobuf:"varint,9,opt,name=htlc_screening,json=htlcScreening,proto3" json:"htlc_screening,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ServerLoopOutRequest) Reset() {
@@ -580,6 +593,13 @@ func (x *ServerLoopOutRequest) GetUserAgent() string {
 func (x *ServerLoopOutRequest) GetAcceptBlindedInvoices() bool {
 	if x != nil {
 		return x.AcceptBlindedInvoices
+	}
+	return false
+}
+
+func (x *ServerLoopOutRequest) GetHtlcScreening() bool {
+	if x != nil {
+		return x.HtlcScreening
 	}
 	return false
 }
@@ -696,7 +716,11 @@ type ServerLoopOutQuoteRequest struct {
 	// Examples:
 	//    loopd/v0.10.0-beta/commit=3b635821
 	//    litd/v0.2.0-alpha/commit=326d754
-	UserAgent     string `protobuf:"bytes,5,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
+	UserAgent string `protobuf:"bytes,5,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
+	// Quote a swap with htlc screening. Requires protocol version
+	// LOOP_OUT_HTLC_SCREENING or higher; the server refuses the request
+	// otherwise.
+	HtlcScreening bool `protobuf:"varint,6,opt,name=htlc_screening,json=htlcScreening,proto3" json:"htlc_screening,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -764,6 +788,13 @@ func (x *ServerLoopOutQuoteRequest) GetUserAgent() string {
 		return x.UserAgent
 	}
 	return ""
+}
+
+func (x *ServerLoopOutQuoteRequest) GetHtlcScreening() bool {
+	if x != nil {
+		return x.HtlcScreening
+	}
+	return false
 }
 
 type ServerLoopOutQuote struct {
@@ -2574,6 +2605,295 @@ func (x *MuSig2SignSweepRes) GetPartialSignature() []byte {
 	return nil
 }
 
+type RejectLoopOutHtlcReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The protocol version that the client adheres to.
+	ProtocolVersion ProtocolVersion `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3,enum=looprpc.ProtocolVersion" json:"protocol_version,omitempty"`
+	// The swap hash.
+	SwapHash []byte `protobuf:"bytes,2,opt,name=swap_hash,json=swapHash,proto3" json:"swap_hash,omitempty"`
+	// The payment address for the swap invoice, used to ensure that only the
+	// swap owner can reject the htlc.
+	PaymentAddress []byte `protobuf:"bytes,3,opt,name=payment_address,json=paymentAddress,proto3" json:"payment_address,omitempty"`
+	// The client's MuSig2 public nonce for the refund transaction. It must be
+	// fresh for every call.
+	Nonce []byte `protobuf:"bytes,4,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	// The txid of the rejected htlc funding transaction, in the byte order
+	// of its serialization (not the reversed display order).
+	HtlcTxid []byte `protobuf:"bytes,5,opt,name=htlc_txid,json=htlcTxid,proto3" json:"htlc_txid,omitempty"`
+	// The index of the rejected htlc output in the funding transaction. The
+	// server refunds exactly this outpoint, or fails the call.
+	HtlcOutputIndex uint32 `protobuf:"varint,6,opt,name=htlc_output_index,json=htlcOutputIndex,proto3" json:"htlc_output_index,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RejectLoopOutHtlcReq) Reset() {
+	*x = RejectLoopOutHtlcReq{}
+	mi := &file_server_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RejectLoopOutHtlcReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RejectLoopOutHtlcReq) ProtoMessage() {}
+
+func (x *RejectLoopOutHtlcReq) ProtoReflect() protoreflect.Message {
+	mi := &file_server_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RejectLoopOutHtlcReq.ProtoReflect.Descriptor instead.
+func (*RejectLoopOutHtlcReq) Descriptor() ([]byte, []int) {
+	return file_server_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *RejectLoopOutHtlcReq) GetProtocolVersion() ProtocolVersion {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return ProtocolVersion_LEGACY
+}
+
+func (x *RejectLoopOutHtlcReq) GetSwapHash() []byte {
+	if x != nil {
+		return x.SwapHash
+	}
+	return nil
+}
+
+func (x *RejectLoopOutHtlcReq) GetPaymentAddress() []byte {
+	if x != nil {
+		return x.PaymentAddress
+	}
+	return nil
+}
+
+func (x *RejectLoopOutHtlcReq) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+func (x *RejectLoopOutHtlcReq) GetHtlcTxid() []byte {
+	if x != nil {
+		return x.HtlcTxid
+	}
+	return nil
+}
+
+func (x *RejectLoopOutHtlcReq) GetHtlcOutputIndex() uint32 {
+	if x != nil {
+		return x.HtlcOutputIndex
+	}
+	return 0
+}
+
+type RejectLoopOutHtlcRes struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The psbt of the refund transaction. It spends only the rejected htlc
+	// outpoint.
+	RefundTxPsbt []byte `protobuf:"bytes,1,opt,name=refund_tx_psbt,json=refundTxPsbt,proto3" json:"refund_tx_psbt,omitempty"`
+	// The prevout information of the htlc output.
+	PrevoutInfo *PrevoutInfo `protobuf:"bytes,2,opt,name=prevout_info,json=prevoutInfo,proto3" json:"prevout_info,omitempty"`
+	// The server's MuSig2 public nonce for the refund transaction, fresh
+	// for every call.
+	Nonce         []byte `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RejectLoopOutHtlcRes) Reset() {
+	*x = RejectLoopOutHtlcRes{}
+	mi := &file_server_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RejectLoopOutHtlcRes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RejectLoopOutHtlcRes) ProtoMessage() {}
+
+func (x *RejectLoopOutHtlcRes) ProtoReflect() protoreflect.Message {
+	mi := &file_server_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RejectLoopOutHtlcRes.ProtoReflect.Descriptor instead.
+func (*RejectLoopOutHtlcRes) Descriptor() ([]byte, []int) {
+	return file_server_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *RejectLoopOutHtlcRes) GetRefundTxPsbt() []byte {
+	if x != nil {
+		return x.RefundTxPsbt
+	}
+	return nil
+}
+
+func (x *RejectLoopOutHtlcRes) GetPrevoutInfo() *PrevoutInfo {
+	if x != nil {
+		return x.PrevoutInfo
+	}
+	return nil
+}
+
+func (x *RejectLoopOutHtlcRes) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+type PushLoopOutRefundSigReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The protocol version that the client adheres to.
+	ProtocolVersion ProtocolVersion `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3,enum=looprpc.ProtocolVersion" json:"protocol_version,omitempty"`
+	// The swap hash.
+	SwapHash []byte `protobuf:"bytes,2,opt,name=swap_hash,json=swapHash,proto3" json:"swap_hash,omitempty"`
+	// The payment address for the swap invoice, used to ensure that only the
+	// swap owner can push the signature.
+	PaymentAddress []byte `protobuf:"bytes,3,opt,name=payment_address,json=paymentAddress,proto3" json:"payment_address,omitempty"`
+	// The txid of the refund transaction that the signature is for, in the
+	// byte order of its serialization (not the reversed display order).
+	RefundTxid []byte `protobuf:"bytes,4,opt,name=refund_txid,json=refundTxid,proto3" json:"refund_txid,omitempty"`
+	// The client's MuSig2 partial signature for the refund transaction.
+	PartialSignature []byte `protobuf:"bytes,5,opt,name=partial_signature,json=partialSignature,proto3" json:"partial_signature,omitempty"`
+	// The client's nonce from the RejectLoopOutHtlc call that returned this
+	// refund transaction. It identifies the MuSig2 session the signature
+	// belongs to.
+	Nonce         []byte `protobuf:"bytes,6,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushLoopOutRefundSigReq) Reset() {
+	*x = PushLoopOutRefundSigReq{}
+	mi := &file_server_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushLoopOutRefundSigReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushLoopOutRefundSigReq) ProtoMessage() {}
+
+func (x *PushLoopOutRefundSigReq) ProtoReflect() protoreflect.Message {
+	mi := &file_server_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushLoopOutRefundSigReq.ProtoReflect.Descriptor instead.
+func (*PushLoopOutRefundSigReq) Descriptor() ([]byte, []int) {
+	return file_server_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *PushLoopOutRefundSigReq) GetProtocolVersion() ProtocolVersion {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return ProtocolVersion_LEGACY
+}
+
+func (x *PushLoopOutRefundSigReq) GetSwapHash() []byte {
+	if x != nil {
+		return x.SwapHash
+	}
+	return nil
+}
+
+func (x *PushLoopOutRefundSigReq) GetPaymentAddress() []byte {
+	if x != nil {
+		return x.PaymentAddress
+	}
+	return nil
+}
+
+func (x *PushLoopOutRefundSigReq) GetRefundTxid() []byte {
+	if x != nil {
+		return x.RefundTxid
+	}
+	return nil
+}
+
+func (x *PushLoopOutRefundSigReq) GetPartialSignature() []byte {
+	if x != nil {
+		return x.PartialSignature
+	}
+	return nil
+}
+
+func (x *PushLoopOutRefundSigReq) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+type PushLoopOutRefundSigRes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushLoopOutRefundSigRes) Reset() {
+	*x = PushLoopOutRefundSigRes{}
+	mi := &file_server_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushLoopOutRefundSigRes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushLoopOutRefundSigRes) ProtoMessage() {}
+
+func (x *PushLoopOutRefundSigRes) ProtoReflect() protoreflect.Message {
+	mi := &file_server_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushLoopOutRefundSigRes.ProtoReflect.Descriptor instead.
+func (*PushLoopOutRefundSigRes) Descriptor() ([]byte, []int) {
+	return file_server_proto_rawDescGZIP(), []int{33}
+}
+
 type ServerPushKeyReq struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The protocol version that the client adheres to.
@@ -2588,7 +2908,7 @@ type ServerPushKeyReq struct {
 
 func (x *ServerPushKeyReq) Reset() {
 	*x = ServerPushKeyReq{}
-	mi := &file_server_proto_msgTypes[30]
+	mi := &file_server_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2600,7 +2920,7 @@ func (x *ServerPushKeyReq) String() string {
 func (*ServerPushKeyReq) ProtoMessage() {}
 
 func (x *ServerPushKeyReq) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[30]
+	mi := &file_server_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2613,7 +2933,7 @@ func (x *ServerPushKeyReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerPushKeyReq.ProtoReflect.Descriptor instead.
 func (*ServerPushKeyReq) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{30}
+	return file_server_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ServerPushKeyReq) GetProtocolVersion() ProtocolVersion {
@@ -2645,7 +2965,7 @@ type ServerPushKeyRes struct {
 
 func (x *ServerPushKeyRes) Reset() {
 	*x = ServerPushKeyRes{}
-	mi := &file_server_proto_msgTypes[31]
+	mi := &file_server_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2657,7 +2977,7 @@ func (x *ServerPushKeyRes) String() string {
 func (*ServerPushKeyRes) ProtoMessage() {}
 
 func (x *ServerPushKeyRes) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[31]
+	mi := &file_server_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2670,7 +2990,7 @@ func (x *ServerPushKeyRes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerPushKeyRes.ProtoReflect.Descriptor instead.
 func (*ServerPushKeyRes) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{31}
+	return file_server_proto_rawDescGZIP(), []int{35}
 }
 
 // FetchL402Request is an empty request sent from the client to the server to
@@ -2683,7 +3003,7 @@ type FetchL402Request struct {
 
 func (x *FetchL402Request) Reset() {
 	*x = FetchL402Request{}
-	mi := &file_server_proto_msgTypes[32]
+	mi := &file_server_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2695,7 +3015,7 @@ func (x *FetchL402Request) String() string {
 func (*FetchL402Request) ProtoMessage() {}
 
 func (x *FetchL402Request) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[32]
+	mi := &file_server_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2708,7 +3028,7 @@ func (x *FetchL402Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchL402Request.ProtoReflect.Descriptor instead.
 func (*FetchL402Request) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{32}
+	return file_server_proto_rawDescGZIP(), []int{36}
 }
 
 // FetchL402Response is an empty response sent from the server to the client to
@@ -2721,7 +3041,7 @@ type FetchL402Response struct {
 
 func (x *FetchL402Response) Reset() {
 	*x = FetchL402Response{}
-	mi := &file_server_proto_msgTypes[33]
+	mi := &file_server_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2733,7 +3053,7 @@ func (x *FetchL402Response) String() string {
 func (*FetchL402Response) ProtoMessage() {}
 
 func (x *FetchL402Response) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[33]
+	mi := &file_server_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2746,7 +3066,7 @@ func (x *FetchL402Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchL402Response.ProtoReflect.Descriptor instead.
 func (*FetchL402Response) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{33}
+	return file_server_proto_rawDescGZIP(), []int{37}
 }
 
 // SubscribeNotificationsRequest is a request to subscribe to notifications.
@@ -2759,7 +3079,7 @@ type SubscribeNotificationsRequest struct {
 
 func (x *SubscribeNotificationsRequest) Reset() {
 	*x = SubscribeNotificationsRequest{}
-	mi := &file_server_proto_msgTypes[34]
+	mi := &file_server_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2771,7 +3091,7 @@ func (x *SubscribeNotificationsRequest) String() string {
 func (*SubscribeNotificationsRequest) ProtoMessage() {}
 
 func (x *SubscribeNotificationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[34]
+	mi := &file_server_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2784,7 +3104,7 @@ func (x *SubscribeNotificationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeNotificationsRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeNotificationsRequest) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{34}
+	return file_server_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SubscribeNotificationsRequest) GetVersion() SubscribeNotificationsRequest_ListenerVersion {
@@ -2813,7 +3133,7 @@ type SubscribeNotificationsResponse struct {
 
 func (x *SubscribeNotificationsResponse) Reset() {
 	*x = SubscribeNotificationsResponse{}
-	mi := &file_server_proto_msgTypes[35]
+	mi := &file_server_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2825,7 +3145,7 @@ func (x *SubscribeNotificationsResponse) String() string {
 func (*SubscribeNotificationsResponse) ProtoMessage() {}
 
 func (x *SubscribeNotificationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[35]
+	mi := &file_server_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2838,7 +3158,7 @@ func (x *SubscribeNotificationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeNotificationsResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeNotificationsResponse) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{35}
+	return file_server_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *SubscribeNotificationsResponse) GetNotification() isSubscribeNotificationsResponse_Notification {
@@ -2967,7 +3287,7 @@ type ServerStaticLoopInSweepNotification struct {
 
 func (x *ServerStaticLoopInSweepNotification) Reset() {
 	*x = ServerStaticLoopInSweepNotification{}
-	mi := &file_server_proto_msgTypes[36]
+	mi := &file_server_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2979,7 +3299,7 @@ func (x *ServerStaticLoopInSweepNotification) String() string {
 func (*ServerStaticLoopInSweepNotification) ProtoMessage() {}
 
 func (x *ServerStaticLoopInSweepNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[36]
+	mi := &file_server_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2992,7 +3312,7 @@ func (x *ServerStaticLoopInSweepNotification) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ServerStaticLoopInSweepNotification.ProtoReflect.Descriptor instead.
 func (*ServerStaticLoopInSweepNotification) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{36}
+	return file_server_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ServerStaticLoopInSweepNotification) GetSweepTxPsbt() []byte {
@@ -3036,7 +3356,7 @@ type ServerStaticLoopInRiskAcceptedNotification struct {
 
 func (x *ServerStaticLoopInRiskAcceptedNotification) Reset() {
 	*x = ServerStaticLoopInRiskAcceptedNotification{}
-	mi := &file_server_proto_msgTypes[37]
+	mi := &file_server_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3048,7 +3368,7 @@ func (x *ServerStaticLoopInRiskAcceptedNotification) String() string {
 func (*ServerStaticLoopInRiskAcceptedNotification) ProtoMessage() {}
 
 func (x *ServerStaticLoopInRiskAcceptedNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[37]
+	mi := &file_server_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3061,7 +3381,7 @@ func (x *ServerStaticLoopInRiskAcceptedNotification) ProtoReflect() protoreflect
 
 // Deprecated: Use ServerStaticLoopInRiskAcceptedNotification.ProtoReflect.Descriptor instead.
 func (*ServerStaticLoopInRiskAcceptedNotification) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{37}
+	return file_server_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ServerStaticLoopInRiskAcceptedNotification) GetSwapHash() []byte {
@@ -3084,7 +3404,7 @@ type ServerStaticLoopInRiskRejectedNotification struct {
 
 func (x *ServerStaticLoopInRiskRejectedNotification) Reset() {
 	*x = ServerStaticLoopInRiskRejectedNotification{}
-	mi := &file_server_proto_msgTypes[38]
+	mi := &file_server_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3096,7 +3416,7 @@ func (x *ServerStaticLoopInRiskRejectedNotification) String() string {
 func (*ServerStaticLoopInRiskRejectedNotification) ProtoMessage() {}
 
 func (x *ServerStaticLoopInRiskRejectedNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[38]
+	mi := &file_server_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3109,7 +3429,7 @@ func (x *ServerStaticLoopInRiskRejectedNotification) ProtoReflect() protoreflect
 
 // Deprecated: Use ServerStaticLoopInRiskRejectedNotification.ProtoReflect.Descriptor instead.
 func (*ServerStaticLoopInRiskRejectedNotification) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{38}
+	return file_server_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ServerStaticLoopInRiskRejectedNotification) GetSwapHash() []byte {
@@ -3134,7 +3454,7 @@ type ServerUnfinishedSwapNotification struct {
 
 func (x *ServerUnfinishedSwapNotification) Reset() {
 	*x = ServerUnfinishedSwapNotification{}
-	mi := &file_server_proto_msgTypes[39]
+	mi := &file_server_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3146,7 +3466,7 @@ func (x *ServerUnfinishedSwapNotification) String() string {
 func (*ServerUnfinishedSwapNotification) ProtoMessage() {}
 
 func (x *ServerUnfinishedSwapNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[39]
+	mi := &file_server_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3159,7 +3479,7 @@ func (x *ServerUnfinishedSwapNotification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerUnfinishedSwapNotification.ProtoReflect.Descriptor instead.
 func (*ServerUnfinishedSwapNotification) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{39}
+	return file_server_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ServerUnfinishedSwapNotification) GetSwapHash() []byte {
@@ -3195,7 +3515,7 @@ type ServerHtlcConfirmedNotification struct {
 
 func (x *ServerHtlcConfirmedNotification) Reset() {
 	*x = ServerHtlcConfirmedNotification{}
-	mi := &file_server_proto_msgTypes[40]
+	mi := &file_server_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3207,7 +3527,7 @@ func (x *ServerHtlcConfirmedNotification) String() string {
 func (*ServerHtlcConfirmedNotification) ProtoMessage() {}
 
 func (x *ServerHtlcConfirmedNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_server_proto_msgTypes[40]
+	mi := &file_server_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3220,7 +3540,7 @@ func (x *ServerHtlcConfirmedNotification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerHtlcConfirmedNotification.ProtoReflect.Descriptor instead.
 func (*ServerHtlcConfirmedNotification) Descriptor() ([]byte, []int) {
-	return file_server_proto_rawDescGZIP(), []int{40}
+	return file_server_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ServerHtlcConfirmedNotification) GetSwapHash() []byte {
@@ -3255,7 +3575,7 @@ var File_server_proto protoreflect.FileDescriptor
 
 const file_server_proto_rawDesc = "" +
 	"\n" +
-	"\fserver.proto\x12\alooprpc\x1a\fcommon.proto\x1a\x11reservation.proto\"\xd8\x02\n" +
+	"\fserver.proto\x12\alooprpc\x1a\fcommon.proto\x1a\x11reservation.proto\"\xff\x02\n" +
 	"\x14ServerLoopOutRequest\x12!\n" +
 	"\freceiver_key\x18\x01 \x01(\fR\vreceiverKey\x12\x1b\n" +
 	"\tswap_hash\x18\x02 \x01(\fR\bswapHash\x12\x10\n" +
@@ -3265,7 +3585,8 @@ const file_server_proto_rawDesc = "" +
 	"\x06expiry\x18\x06 \x01(\x05R\x06expiry\x12\x1d\n" +
 	"\n" +
 	"user_agent\x18\a \x01(\tR\tuserAgent\x126\n" +
-	"\x17accept_blinded_invoices\x18\b \x01(\bR\x15acceptBlindedInvoices\"\xec\x01\n" +
+	"\x17accept_blinded_invoices\x18\b \x01(\bR\x15acceptBlindedInvoices\x12%\n" +
+	"\x0ehtlc_screening\x18\t \x01(\bR\rhtlcScreening\"\xec\x01\n" +
 	"\x15ServerLoopOutResponse\x12!\n" +
 	"\fswap_invoice\x18\x01 \x01(\tR\vswapInvoice\x12%\n" +
 	"\x0eprepay_invoice\x18\x02 \x01(\tR\rprepayInvoice\x12\x1d\n" +
@@ -3273,14 +3594,15 @@ const file_server_proto_rawDesc = "" +
 	"sender_key\x18\x03 \x01(\fR\tsenderKey\x12\x1a\n" +
 	"\x06expiry\x18\x04 \x01(\x05B\x02\x18\x01R\x06expiry\x12%\n" +
 	"\x0eserver_message\x18\x05 \x01(\tR\rserverMessage\x12'\n" +
-	"\x0fpayment_address\x18\x06 \x01(\fR\x0epaymentAddress\"\xe5\x01\n" +
+	"\x0fpayment_address\x18\x06 \x01(\fR\x0epaymentAddress\"\x8c\x02\n" +
 	"\x19ServerLoopOutQuoteRequest\x12\x10\n" +
 	"\x03amt\x18\x01 \x01(\x04R\x03amt\x12:\n" +
 	"\x19swap_publication_deadline\x18\x02 \x01(\x03R\x17swapPublicationDeadline\x12C\n" +
 	"\x10protocol_version\x18\x03 \x01(\x0e2\x18.looprpc.ProtocolVersionR\x0fprotocolVersion\x12\x16\n" +
 	"\x06expiry\x18\x04 \x01(\x05R\x06expiry\x12\x1d\n" +
 	"\n" +
-	"user_agent\x18\x05 \x01(\tR\tuserAgent\"\x9d\x02\n" +
+	"user_agent\x18\x05 \x01(\tR\tuserAgent\x12%\n" +
+	"\x0ehtlc_screening\x18\x06 \x01(\bR\rhtlcScreening\"\x9d\x02\n" +
 	"\x12ServerLoopOutQuote\x12*\n" +
 	"\x11swap_payment_dest\x18\x01 \x01(\tR\x0fswapPaymentDest\x12\x19\n" +
 	"\bswap_fee\x18\x02 \x01(\x03R\aswapFee\x12&\n" +
@@ -3408,7 +3730,27 @@ const file_server_proto_rawDesc = "" +
 	"\foutput_index\x18\x04 \x01(\rR\voutputIndex\"W\n" +
 	"\x12MuSig2SignSweepRes\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\fR\x05nonce\x12+\n" +
-	"\x11partial_signature\x18\x02 \x01(\fR\x10partialSignature\"\x9f\x01\n" +
+	"\x11partial_signature\x18\x02 \x01(\fR\x10partialSignature\"\x80\x02\n" +
+	"\x14RejectLoopOutHtlcReq\x12C\n" +
+	"\x10protocol_version\x18\x01 \x01(\x0e2\x18.looprpc.ProtocolVersionR\x0fprotocolVersion\x12\x1b\n" +
+	"\tswap_hash\x18\x02 \x01(\fR\bswapHash\x12'\n" +
+	"\x0fpayment_address\x18\x03 \x01(\fR\x0epaymentAddress\x12\x14\n" +
+	"\x05nonce\x18\x04 \x01(\fR\x05nonce\x12\x1b\n" +
+	"\thtlc_txid\x18\x05 \x01(\fR\bhtlcTxid\x12*\n" +
+	"\x11htlc_output_index\x18\x06 \x01(\rR\x0fhtlcOutputIndex\"\x8b\x01\n" +
+	"\x14RejectLoopOutHtlcRes\x12$\n" +
+	"\x0erefund_tx_psbt\x18\x01 \x01(\fR\frefundTxPsbt\x127\n" +
+	"\fprevout_info\x18\x02 \x01(\v2\x14.looprpc.PrevoutInfoR\vprevoutInfo\x12\x14\n" +
+	"\x05nonce\x18\x03 \x01(\fR\x05nonce\"\x88\x02\n" +
+	"\x17PushLoopOutRefundSigReq\x12C\n" +
+	"\x10protocol_version\x18\x01 \x01(\x0e2\x18.looprpc.ProtocolVersionR\x0fprotocolVersion\x12\x1b\n" +
+	"\tswap_hash\x18\x02 \x01(\fR\bswapHash\x12'\n" +
+	"\x0fpayment_address\x18\x03 \x01(\fR\x0epaymentAddress\x12\x1f\n" +
+	"\vrefund_txid\x18\x04 \x01(\fR\n" +
+	"refundTxid\x12+\n" +
+	"\x11partial_signature\x18\x05 \x01(\fR\x10partialSignature\x12\x14\n" +
+	"\x05nonce\x18\x06 \x01(\fR\x05nonce\"\x19\n" +
+	"\x17PushLoopOutRefundSigRes\"\x9f\x01\n" +
 	"\x10ServerPushKeyReq\x12C\n" +
 	"\x10protocol_version\x18\x01 \x01(\x0e2\x18.looprpc.ProtocolVersionR\x0fprotocolVersion\x12\x1b\n" +
 	"\tswap_hash\x18\x02 \x01(\fR\bswapHash\x12)\n" +
@@ -3450,7 +3792,7 @@ const file_server_proto_rawDesc = "" +
 	"\tswap_hash\x18\x01 \x01(\fR\bswapHash\x12#\n" +
 	"\rhtlc_outpoint\x18\x02 \x01(\tR\fhtlcOutpoint\x12!\n" +
 	"\fhtlc_address\x18\x03 \x01(\tR\vhtlcAddress\x12\"\n" +
-	"\rsat_per_vbyte\x18\x04 \x01(\rR\vsatPerVbyte*\xef\x01\n" +
+	"\rsat_per_vbyte\x18\x04 \x01(\rR\vsatPerVbyte*\x8c\x02\n" +
 	"\x0fProtocolVersion\x12\n" +
 	"\n" +
 	"\x06LEGACY\x10\x00\x12\x12\n" +
@@ -3466,7 +3808,8 @@ const file_server_proto_rawDesc = "" +
 	"\aHTLC_V3\x10\n" +
 	"\x12\n" +
 	"\n" +
-	"\x06MUSIG2\x10\v*\x9e\x04\n" +
+	"\x06MUSIG2\x10\v\x12\x1b\n" +
+	"\x17LOOP_OUT_HTLC_SCREENING\x10\f*\x9e\x04\n" +
 	"\x0fServerSwapState\x12\x14\n" +
 	"\x10SERVER_INITIATED\x10\x00\x12\x19\n" +
 	"\x15SERVER_HTLC_PUBLISHED\x10\x01\x12\x12\n" +
@@ -3499,7 +3842,7 @@ const file_server_proto_rawDesc = "" +
 	"'LND_FAILURE_REASON_INSUFFICIENT_BALANCE\x10\x05*'\n" +
 	"\rRoutingPlugin\x12\b\n" +
 	"\x04NONE\x10\x00\x12\f\n" +
-	"\bLOW_HIGH\x10\x012\xc9\v\n" +
+	"\bLOW_HIGH\x10\x012\xf8\f\n" +
 	"\n" +
 	"SwapServer\x12O\n" +
 	"\fLoopOutTerms\x12\".looprpc.ServerLoopOutTermsRequest\x1a\x1b.looprpc.ServerLoopOutTerms\x12O\n" +
@@ -3518,7 +3861,9 @@ const file_server_proto_rawDesc = "" +
 	"\x0fMuSig2SignSweep\x12\x1b.looprpc.MuSig2SignSweepReq\x1a\x1b.looprpc.MuSig2SignSweepRes\x12?\n" +
 	"\aPushKey\x12\x19.looprpc.ServerPushKeyReq\x1a\x19.looprpc.ServerPushKeyRes\x12B\n" +
 	"\tFetchL402\x12\x19.looprpc.FetchL402Request\x1a\x1a.looprpc.FetchL402Response\x12k\n" +
-	"\x16SubscribeNotifications\x12&.looprpc.SubscribeNotificationsRequest\x1a'.looprpc.SubscribeNotificationsResponse0\x01B-Z+github.com/lightninglabs/loop/swapserverrpcb\x06proto3"
+	"\x16SubscribeNotifications\x12&.looprpc.SubscribeNotificationsRequest\x1a'.looprpc.SubscribeNotificationsResponse0\x01\x12Q\n" +
+	"\x11RejectLoopOutHtlc\x12\x1d.looprpc.RejectLoopOutHtlcReq\x1a\x1d.looprpc.RejectLoopOutHtlcRes\x12Z\n" +
+	"\x14PushLoopOutRefundSig\x12 .looprpc.PushLoopOutRefundSigReq\x1a .looprpc.PushLoopOutRefundSigResB-Z+github.com/lightninglabs/loop/swapserverrpcb\x06proto3"
 
 var (
 	file_server_proto_rawDescOnce sync.Once
@@ -3533,7 +3878,7 @@ func file_server_proto_rawDescGZIP() []byte {
 }
 
 var file_server_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_server_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_server_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
 var file_server_proto_goTypes = []any{
 	(ProtocolVersion)(0),                               // 0: looprpc.ProtocolVersion
 	(ServerSwapState)(0),                               // 1: looprpc.ServerSwapState
@@ -3571,27 +3916,31 @@ var file_server_proto_goTypes = []any{
 	(*MuSig2SignSweepReq)(nil),                         // 33: looprpc.MuSig2SignSweepReq
 	(*PrevoutInfo)(nil),                                // 34: looprpc.PrevoutInfo
 	(*MuSig2SignSweepRes)(nil),                         // 35: looprpc.MuSig2SignSweepRes
-	(*ServerPushKeyReq)(nil),                           // 36: looprpc.ServerPushKeyReq
-	(*ServerPushKeyRes)(nil),                           // 37: looprpc.ServerPushKeyRes
-	(*FetchL402Request)(nil),                           // 38: looprpc.FetchL402Request
-	(*FetchL402Response)(nil),                          // 39: looprpc.FetchL402Response
-	(*SubscribeNotificationsRequest)(nil),              // 40: looprpc.SubscribeNotificationsRequest
-	(*SubscribeNotificationsResponse)(nil),             // 41: looprpc.SubscribeNotificationsResponse
-	(*ServerStaticLoopInSweepNotification)(nil),        // 42: looprpc.ServerStaticLoopInSweepNotification
-	(*ServerStaticLoopInRiskAcceptedNotification)(nil), // 43: looprpc.ServerStaticLoopInRiskAcceptedNotification
-	(*ServerStaticLoopInRiskRejectedNotification)(nil), // 44: looprpc.ServerStaticLoopInRiskRejectedNotification
-	(*ServerUnfinishedSwapNotification)(nil),           // 45: looprpc.ServerUnfinishedSwapNotification
-	(*ServerHtlcConfirmedNotification)(nil),            // 46: looprpc.ServerHtlcConfirmedNotification
-	nil,                                                // 47: looprpc.ServerStaticLoopInSweepNotification.DepositToNoncesEntry
-	(*RouteHint)(nil),                                  // 48: looprpc.RouteHint
-	(*ServerReservationNotification)(nil),              // 49: looprpc.ServerReservationNotification
+	(*RejectLoopOutHtlcReq)(nil),                       // 36: looprpc.RejectLoopOutHtlcReq
+	(*RejectLoopOutHtlcRes)(nil),                       // 37: looprpc.RejectLoopOutHtlcRes
+	(*PushLoopOutRefundSigReq)(nil),                    // 38: looprpc.PushLoopOutRefundSigReq
+	(*PushLoopOutRefundSigRes)(nil),                    // 39: looprpc.PushLoopOutRefundSigRes
+	(*ServerPushKeyReq)(nil),                           // 40: looprpc.ServerPushKeyReq
+	(*ServerPushKeyRes)(nil),                           // 41: looprpc.ServerPushKeyRes
+	(*FetchL402Request)(nil),                           // 42: looprpc.FetchL402Request
+	(*FetchL402Response)(nil),                          // 43: looprpc.FetchL402Response
+	(*SubscribeNotificationsRequest)(nil),              // 44: looprpc.SubscribeNotificationsRequest
+	(*SubscribeNotificationsResponse)(nil),             // 45: looprpc.SubscribeNotificationsResponse
+	(*ServerStaticLoopInSweepNotification)(nil),        // 46: looprpc.ServerStaticLoopInSweepNotification
+	(*ServerStaticLoopInRiskAcceptedNotification)(nil), // 47: looprpc.ServerStaticLoopInRiskAcceptedNotification
+	(*ServerStaticLoopInRiskRejectedNotification)(nil), // 48: looprpc.ServerStaticLoopInRiskRejectedNotification
+	(*ServerUnfinishedSwapNotification)(nil),           // 49: looprpc.ServerUnfinishedSwapNotification
+	(*ServerHtlcConfirmedNotification)(nil),            // 50: looprpc.ServerHtlcConfirmedNotification
+	nil,                                                // 51: looprpc.ServerStaticLoopInSweepNotification.DepositToNoncesEntry
+	(*RouteHint)(nil),                                  // 52: looprpc.RouteHint
+	(*ServerReservationNotification)(nil),              // 53: looprpc.ServerReservationNotification
 }
 var file_server_proto_depIdxs = []int32{
 	0,  // 0: looprpc.ServerLoopOutRequest.protocol_version:type_name -> looprpc.ProtocolVersion
 	0,  // 1: looprpc.ServerLoopOutQuoteRequest.protocol_version:type_name -> looprpc.ProtocolVersion
 	0,  // 2: looprpc.ServerLoopOutTermsRequest.protocol_version:type_name -> looprpc.ProtocolVersion
 	0,  // 3: looprpc.ServerLoopInRequest.protocol_version:type_name -> looprpc.ProtocolVersion
-	48, // 4: looprpc.ServerLoopInQuoteRequest.route_hints:type_name -> looprpc.RouteHint
+	52, // 4: looprpc.ServerLoopInQuoteRequest.route_hints:type_name -> looprpc.RouteHint
 	0,  // 5: looprpc.ServerLoopInQuoteRequest.protocol_version:type_name -> looprpc.ProtocolVersion
 	0,  // 6: looprpc.ServerLoopInTermsRequest.protocol_version:type_name -> looprpc.ProtocolVersion
 	0,  // 7: looprpc.ServerLoopOutPushPreimageRequest.protocol_version:type_name -> looprpc.ProtocolVersion
@@ -3604,62 +3953,69 @@ var file_server_proto_depIdxs = []int32{
 	0,  // 14: looprpc.CancelLoopOutSwapRequest.protocol_version:type_name -> looprpc.ProtocolVersion
 	23, // 15: looprpc.CancelLoopOutSwapRequest.route_cancel:type_name -> looprpc.RouteCancel
 	0,  // 16: looprpc.ServerProbeRequest.protocol_version:type_name -> looprpc.ProtocolVersion
-	48, // 17: looprpc.ServerProbeRequest.route_hints:type_name -> looprpc.RouteHint
+	52, // 17: looprpc.ServerProbeRequest.route_hints:type_name -> looprpc.RouteHint
 	0,  // 18: looprpc.RecommendRoutingPluginReq.protocol_version:type_name -> looprpc.ProtocolVersion
 	4,  // 19: looprpc.RecommendRoutingPluginRes.plugin:type_name -> looprpc.RoutingPlugin
 	0,  // 20: looprpc.ReportRoutingResultReq.protocol_version:type_name -> looprpc.ProtocolVersion
 	4,  // 21: looprpc.ReportRoutingResultReq.plugin:type_name -> looprpc.RoutingPlugin
 	0,  // 22: looprpc.MuSig2SignSweepReq.protocol_version:type_name -> looprpc.ProtocolVersion
 	34, // 23: looprpc.MuSig2SignSweepReq.prevout_info:type_name -> looprpc.PrevoutInfo
-	0,  // 24: looprpc.ServerPushKeyReq.protocol_version:type_name -> looprpc.ProtocolVersion
-	5,  // 25: looprpc.SubscribeNotificationsRequest.version:type_name -> looprpc.SubscribeNotificationsRequest.ListenerVersion
-	49, // 26: looprpc.SubscribeNotificationsResponse.reservation_notification:type_name -> looprpc.ServerReservationNotification
-	42, // 27: looprpc.SubscribeNotificationsResponse.static_loop_in_sweep:type_name -> looprpc.ServerStaticLoopInSweepNotification
-	45, // 28: looprpc.SubscribeNotificationsResponse.unfinished_swap:type_name -> looprpc.ServerUnfinishedSwapNotification
-	43, // 29: looprpc.SubscribeNotificationsResponse.static_loop_in_risk_accepted:type_name -> looprpc.ServerStaticLoopInRiskAcceptedNotification
-	44, // 30: looprpc.SubscribeNotificationsResponse.static_loop_in_risk_rejected:type_name -> looprpc.ServerStaticLoopInRiskRejectedNotification
-	46, // 31: looprpc.SubscribeNotificationsResponse.htlc_confirmed:type_name -> looprpc.ServerHtlcConfirmedNotification
-	47, // 32: looprpc.ServerStaticLoopInSweepNotification.deposit_to_nonces:type_name -> looprpc.ServerStaticLoopInSweepNotification.DepositToNoncesEntry
-	34, // 33: looprpc.ServerStaticLoopInSweepNotification.prevout_info:type_name -> looprpc.PrevoutInfo
-	10, // 34: looprpc.SwapServer.LoopOutTerms:input_type -> looprpc.ServerLoopOutTermsRequest
-	6,  // 35: looprpc.SwapServer.NewLoopOutSwap:input_type -> looprpc.ServerLoopOutRequest
-	18, // 36: looprpc.SwapServer.LoopOutPushPreimage:input_type -> looprpc.ServerLoopOutPushPreimageRequest
-	8,  // 37: looprpc.SwapServer.LoopOutQuote:input_type -> looprpc.ServerLoopOutQuoteRequest
-	16, // 38: looprpc.SwapServer.LoopInTerms:input_type -> looprpc.ServerLoopInTermsRequest
-	12, // 39: looprpc.SwapServer.NewLoopInSwap:input_type -> looprpc.ServerLoopInRequest
-	14, // 40: looprpc.SwapServer.LoopInQuote:input_type -> looprpc.ServerLoopInQuoteRequest
-	20, // 41: looprpc.SwapServer.SubscribeLoopOutUpdates:input_type -> looprpc.SubscribeUpdatesRequest
-	20, // 42: looprpc.SwapServer.SubscribeLoopInUpdates:input_type -> looprpc.SubscribeUpdatesRequest
-	25, // 43: looprpc.SwapServer.CancelLoopOutSwap:input_type -> looprpc.CancelLoopOutSwapRequest
-	27, // 44: looprpc.SwapServer.Probe:input_type -> looprpc.ServerProbeRequest
-	29, // 45: looprpc.SwapServer.RecommendRoutingPlugin:input_type -> looprpc.RecommendRoutingPluginReq
-	31, // 46: looprpc.SwapServer.ReportRoutingResult:input_type -> looprpc.ReportRoutingResultReq
-	33, // 47: looprpc.SwapServer.MuSig2SignSweep:input_type -> looprpc.MuSig2SignSweepReq
-	36, // 48: looprpc.SwapServer.PushKey:input_type -> looprpc.ServerPushKeyReq
-	38, // 49: looprpc.SwapServer.FetchL402:input_type -> looprpc.FetchL402Request
-	40, // 50: looprpc.SwapServer.SubscribeNotifications:input_type -> looprpc.SubscribeNotificationsRequest
-	11, // 51: looprpc.SwapServer.LoopOutTerms:output_type -> looprpc.ServerLoopOutTerms
-	7,  // 52: looprpc.SwapServer.NewLoopOutSwap:output_type -> looprpc.ServerLoopOutResponse
-	19, // 53: looprpc.SwapServer.LoopOutPushPreimage:output_type -> looprpc.ServerLoopOutPushPreimageResponse
-	9,  // 54: looprpc.SwapServer.LoopOutQuote:output_type -> looprpc.ServerLoopOutQuote
-	17, // 55: looprpc.SwapServer.LoopInTerms:output_type -> looprpc.ServerLoopInTerms
-	13, // 56: looprpc.SwapServer.NewLoopInSwap:output_type -> looprpc.ServerLoopInResponse
-	15, // 57: looprpc.SwapServer.LoopInQuote:output_type -> looprpc.ServerLoopInQuoteResponse
-	21, // 58: looprpc.SwapServer.SubscribeLoopOutUpdates:output_type -> looprpc.SubscribeLoopOutUpdatesResponse
-	22, // 59: looprpc.SwapServer.SubscribeLoopInUpdates:output_type -> looprpc.SubscribeLoopInUpdatesResponse
-	26, // 60: looprpc.SwapServer.CancelLoopOutSwap:output_type -> looprpc.CancelLoopOutSwapResponse
-	28, // 61: looprpc.SwapServer.Probe:output_type -> looprpc.ServerProbeResponse
-	30, // 62: looprpc.SwapServer.RecommendRoutingPlugin:output_type -> looprpc.RecommendRoutingPluginRes
-	32, // 63: looprpc.SwapServer.ReportRoutingResult:output_type -> looprpc.ReportRoutingResultRes
-	35, // 64: looprpc.SwapServer.MuSig2SignSweep:output_type -> looprpc.MuSig2SignSweepRes
-	37, // 65: looprpc.SwapServer.PushKey:output_type -> looprpc.ServerPushKeyRes
-	39, // 66: looprpc.SwapServer.FetchL402:output_type -> looprpc.FetchL402Response
-	41, // 67: looprpc.SwapServer.SubscribeNotifications:output_type -> looprpc.SubscribeNotificationsResponse
-	51, // [51:68] is the sub-list for method output_type
-	34, // [34:51] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	0,  // 24: looprpc.RejectLoopOutHtlcReq.protocol_version:type_name -> looprpc.ProtocolVersion
+	34, // 25: looprpc.RejectLoopOutHtlcRes.prevout_info:type_name -> looprpc.PrevoutInfo
+	0,  // 26: looprpc.PushLoopOutRefundSigReq.protocol_version:type_name -> looprpc.ProtocolVersion
+	0,  // 27: looprpc.ServerPushKeyReq.protocol_version:type_name -> looprpc.ProtocolVersion
+	5,  // 28: looprpc.SubscribeNotificationsRequest.version:type_name -> looprpc.SubscribeNotificationsRequest.ListenerVersion
+	53, // 29: looprpc.SubscribeNotificationsResponse.reservation_notification:type_name -> looprpc.ServerReservationNotification
+	46, // 30: looprpc.SubscribeNotificationsResponse.static_loop_in_sweep:type_name -> looprpc.ServerStaticLoopInSweepNotification
+	49, // 31: looprpc.SubscribeNotificationsResponse.unfinished_swap:type_name -> looprpc.ServerUnfinishedSwapNotification
+	47, // 32: looprpc.SubscribeNotificationsResponse.static_loop_in_risk_accepted:type_name -> looprpc.ServerStaticLoopInRiskAcceptedNotification
+	48, // 33: looprpc.SubscribeNotificationsResponse.static_loop_in_risk_rejected:type_name -> looprpc.ServerStaticLoopInRiskRejectedNotification
+	50, // 34: looprpc.SubscribeNotificationsResponse.htlc_confirmed:type_name -> looprpc.ServerHtlcConfirmedNotification
+	51, // 35: looprpc.ServerStaticLoopInSweepNotification.deposit_to_nonces:type_name -> looprpc.ServerStaticLoopInSweepNotification.DepositToNoncesEntry
+	34, // 36: looprpc.ServerStaticLoopInSweepNotification.prevout_info:type_name -> looprpc.PrevoutInfo
+	10, // 37: looprpc.SwapServer.LoopOutTerms:input_type -> looprpc.ServerLoopOutTermsRequest
+	6,  // 38: looprpc.SwapServer.NewLoopOutSwap:input_type -> looprpc.ServerLoopOutRequest
+	18, // 39: looprpc.SwapServer.LoopOutPushPreimage:input_type -> looprpc.ServerLoopOutPushPreimageRequest
+	8,  // 40: looprpc.SwapServer.LoopOutQuote:input_type -> looprpc.ServerLoopOutQuoteRequest
+	16, // 41: looprpc.SwapServer.LoopInTerms:input_type -> looprpc.ServerLoopInTermsRequest
+	12, // 42: looprpc.SwapServer.NewLoopInSwap:input_type -> looprpc.ServerLoopInRequest
+	14, // 43: looprpc.SwapServer.LoopInQuote:input_type -> looprpc.ServerLoopInQuoteRequest
+	20, // 44: looprpc.SwapServer.SubscribeLoopOutUpdates:input_type -> looprpc.SubscribeUpdatesRequest
+	20, // 45: looprpc.SwapServer.SubscribeLoopInUpdates:input_type -> looprpc.SubscribeUpdatesRequest
+	25, // 46: looprpc.SwapServer.CancelLoopOutSwap:input_type -> looprpc.CancelLoopOutSwapRequest
+	27, // 47: looprpc.SwapServer.Probe:input_type -> looprpc.ServerProbeRequest
+	29, // 48: looprpc.SwapServer.RecommendRoutingPlugin:input_type -> looprpc.RecommendRoutingPluginReq
+	31, // 49: looprpc.SwapServer.ReportRoutingResult:input_type -> looprpc.ReportRoutingResultReq
+	33, // 50: looprpc.SwapServer.MuSig2SignSweep:input_type -> looprpc.MuSig2SignSweepReq
+	40, // 51: looprpc.SwapServer.PushKey:input_type -> looprpc.ServerPushKeyReq
+	42, // 52: looprpc.SwapServer.FetchL402:input_type -> looprpc.FetchL402Request
+	44, // 53: looprpc.SwapServer.SubscribeNotifications:input_type -> looprpc.SubscribeNotificationsRequest
+	36, // 54: looprpc.SwapServer.RejectLoopOutHtlc:input_type -> looprpc.RejectLoopOutHtlcReq
+	38, // 55: looprpc.SwapServer.PushLoopOutRefundSig:input_type -> looprpc.PushLoopOutRefundSigReq
+	11, // 56: looprpc.SwapServer.LoopOutTerms:output_type -> looprpc.ServerLoopOutTerms
+	7,  // 57: looprpc.SwapServer.NewLoopOutSwap:output_type -> looprpc.ServerLoopOutResponse
+	19, // 58: looprpc.SwapServer.LoopOutPushPreimage:output_type -> looprpc.ServerLoopOutPushPreimageResponse
+	9,  // 59: looprpc.SwapServer.LoopOutQuote:output_type -> looprpc.ServerLoopOutQuote
+	17, // 60: looprpc.SwapServer.LoopInTerms:output_type -> looprpc.ServerLoopInTerms
+	13, // 61: looprpc.SwapServer.NewLoopInSwap:output_type -> looprpc.ServerLoopInResponse
+	15, // 62: looprpc.SwapServer.LoopInQuote:output_type -> looprpc.ServerLoopInQuoteResponse
+	21, // 63: looprpc.SwapServer.SubscribeLoopOutUpdates:output_type -> looprpc.SubscribeLoopOutUpdatesResponse
+	22, // 64: looprpc.SwapServer.SubscribeLoopInUpdates:output_type -> looprpc.SubscribeLoopInUpdatesResponse
+	26, // 65: looprpc.SwapServer.CancelLoopOutSwap:output_type -> looprpc.CancelLoopOutSwapResponse
+	28, // 66: looprpc.SwapServer.Probe:output_type -> looprpc.ServerProbeResponse
+	30, // 67: looprpc.SwapServer.RecommendRoutingPlugin:output_type -> looprpc.RecommendRoutingPluginRes
+	32, // 68: looprpc.SwapServer.ReportRoutingResult:output_type -> looprpc.ReportRoutingResultRes
+	35, // 69: looprpc.SwapServer.MuSig2SignSweep:output_type -> looprpc.MuSig2SignSweepRes
+	41, // 70: looprpc.SwapServer.PushKey:output_type -> looprpc.ServerPushKeyRes
+	43, // 71: looprpc.SwapServer.FetchL402:output_type -> looprpc.FetchL402Response
+	45, // 72: looprpc.SwapServer.SubscribeNotifications:output_type -> looprpc.SubscribeNotificationsResponse
+	37, // 73: looprpc.SwapServer.RejectLoopOutHtlc:output_type -> looprpc.RejectLoopOutHtlcRes
+	39, // 74: looprpc.SwapServer.PushLoopOutRefundSig:output_type -> looprpc.PushLoopOutRefundSigRes
+	56, // [56:75] is the sub-list for method output_type
+	37, // [37:56] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_server_proto_init() }
@@ -3672,7 +4028,7 @@ func file_server_proto_init() {
 	file_server_proto_msgTypes[19].OneofWrappers = []any{
 		(*CancelLoopOutSwapRequest_RouteCancel)(nil),
 	}
-	file_server_proto_msgTypes[35].OneofWrappers = []any{
+	file_server_proto_msgTypes[39].OneofWrappers = []any{
 		(*SubscribeNotificationsResponse_ReservationNotification)(nil),
 		(*SubscribeNotificationsResponse_StaticLoopInSweep)(nil),
 		(*SubscribeNotificationsResponse_UnfinishedSwap)(nil),
@@ -3686,7 +4042,7 @@ func file_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_server_proto_rawDesc), len(file_server_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   42,
+			NumMessages:   46,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

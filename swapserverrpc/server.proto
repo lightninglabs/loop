@@ -54,6 +54,36 @@ service SwapServer {
 
     rpc SubscribeNotifications (SubscribeNotificationsRequest)
         returns (stream SubscribeNotificationsResponse);
+
+    // RejectLoopOutHtlc rejects the confirmed htlc of a loop out swap that was
+    // requested with htlc screening. The server returns a refund transaction
+    // that spends only the rejected htlc output back to the server, for the
+    // client to co-sign with MuSig2 and SIGHASH_DEFAULT.
+    //
+    // A reject is final: the client must persist it before calling this and
+    // must never reveal the preimage for the swap afterwards. The server
+    // refuses the call once it knows the preimage. The server keeps the swap
+    // payment held until the refund or a timeout sweep of the htlc is
+    // confirmed, and cancels it only then, since the client could still spend
+    // the htlc with the preimage until that point. If the client never pushes
+    // its signature, the server falls back to the timeout path.
+    //
+    // The call can be repeated, for example after a client restart. Every
+    // call starts a new MuSig2 session with fresh nonces on both sides and
+    // replaces the previous session. A nonce must never be reused.
+    //
+    // This call and PushLoopOutRefundSig return one opaque error for every
+    // failure, such as an unknown swap, a wrong payment address or a swap in
+    // the wrong state.
+    rpc RejectLoopOutHtlc (RejectLoopOutHtlcReq) returns (RejectLoopOutHtlcRes);
+
+    // PushLoopOutRefundSig sends the client's partial signature for the refund
+    // transaction returned by RejectLoopOutHtlc. Before signing, the client
+    // checks that the refund transaction has exactly one input, the rejected
+    // htlc outpoint, and computes the sighash from its own view of the htlc
+    // output, not from server data alone.
+    rpc PushLoopOutRefundSig (PushLoopOutRefundSigReq)
+        returns (PushLoopOutRefundSigRes);
 }
 
 /**
@@ -109,6 +139,12 @@ enum ProtocolVersion {
 
     // Enables MuSig2 signature scheme for swaps.
     MUSIG2 = 11;
+
+    // The client can screen the loop out htlc before it reveals the preimage,
+    // and reject it with a cooperative refund to the server. A client sends
+    // this version on requests with htlc_screening set, and the server
+    // refuses htlc_screening on requests with a lower version.
+    LOOP_OUT_HTLC_SCREENING = 12;
 }
 
 message ServerLoopOutRequest {
@@ -141,6 +177,13 @@ message ServerLoopOutRequest {
     // The client accepts bLIP 39 invoices and a separate payment address for
     // authenticating swap RPCs. Older clients must receive ordinary invoices.
     bool accept_blinded_invoices = 8;
+
+    // The client screens the htlc funding transaction before it reveals the
+    // preimage, and may reject the htlc with RejectLoopOutHtlc. Swaps with
+    // htlc screening may be quoted a higher swap fee. Requires protocol
+    // version LOOP_OUT_HTLC_SCREENING or higher; the server refuses the
+    // request otherwise.
+    bool htlc_screening = 9;
 }
 
 message ServerLoopOutResponse {
@@ -186,6 +229,11 @@ message ServerLoopOutQuoteRequest {
     //    loopd/v0.10.0-beta/commit=3b635821
     //    litd/v0.2.0-alpha/commit=326d754
     string user_agent = 5;
+
+    // Quote a swap with htlc screening. Requires protocol version
+    // LOOP_OUT_HTLC_SCREENING or higher; the server refuses the request
+    // otherwise.
+    bool htlc_screening = 6;
 }
 
 message ServerLoopOutQuote {
@@ -645,6 +693,70 @@ message MuSig2SignSweepRes {
 
     // The partial signature of the server for the requested sighash.
     bytes partial_signature = 2;
+}
+
+message RejectLoopOutHtlcReq {
+    // The protocol version that the client adheres to.
+    ProtocolVersion protocol_version = 1;
+
+    // The swap hash.
+    bytes swap_hash = 2;
+
+    // The payment address for the swap invoice, used to ensure that only the
+    // swap owner can reject the htlc.
+    bytes payment_address = 3;
+
+    // The client's MuSig2 public nonce for the refund transaction. It must be
+    // fresh for every call.
+    bytes nonce = 4;
+
+    // The txid of the rejected htlc funding transaction, in the byte order
+    // of its serialization (not the reversed display order).
+    bytes htlc_txid = 5;
+
+    // The index of the rejected htlc output in the funding transaction. The
+    // server refunds exactly this outpoint, or fails the call.
+    uint32 htlc_output_index = 6;
+}
+
+message RejectLoopOutHtlcRes {
+    // The psbt of the refund transaction. It spends only the rejected htlc
+    // outpoint.
+    bytes refund_tx_psbt = 1;
+
+    // The prevout information of the htlc output.
+    PrevoutInfo prevout_info = 2;
+
+    // The server's MuSig2 public nonce for the refund transaction, fresh
+    // for every call.
+    bytes nonce = 3;
+}
+
+message PushLoopOutRefundSigReq {
+    // The protocol version that the client adheres to.
+    ProtocolVersion protocol_version = 1;
+
+    // The swap hash.
+    bytes swap_hash = 2;
+
+    // The payment address for the swap invoice, used to ensure that only the
+    // swap owner can push the signature.
+    bytes payment_address = 3;
+
+    // The txid of the refund transaction that the signature is for, in the
+    // byte order of its serialization (not the reversed display order).
+    bytes refund_txid = 4;
+
+    // The client's MuSig2 partial signature for the refund transaction.
+    bytes partial_signature = 5;
+
+    // The client's nonce from the RejectLoopOutHtlc call that returned this
+    // refund transaction. It identifies the MuSig2 session the signature
+    // belongs to.
+    bytes nonce = 6;
+}
+
+message PushLoopOutRefundSigRes {
 }
 
 message ServerPushKeyReq {
