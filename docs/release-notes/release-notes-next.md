@@ -47,6 +47,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   asset witness before declaring it, recognize annex spends, and report a
   reorg during outcome verification as retryable.
 
+* A Loop Out now stores that its preimage is revealed before it hands the
+  sweep to the sweep batcher. If the client restarts at that point, it keeps
+  sweeping the swap.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

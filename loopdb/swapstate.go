@@ -21,7 +21,8 @@ const (
 	// to no longer be secret and we need to do all we can to get the sweep
 	// confirmed. This state will mostly coalesce with StateHtlcConfirmed,
 	// except in the case where we wait for fees to come down before we
-	// sweep.
+	// sweep. A loop out stores it just before it hands the sweep to the
+	// sweep batcher, and stores StateInitiated again if that fails.
 	StatePreimageRevealed SwapState = 1
 
 	// StateSuccess is the final swap state that is reached when the sweep

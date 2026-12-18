@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -777,6 +778,264 @@ func testPreimagePush(t *testing.T) {
 	require.Equal(t, loopdb.StateSuccess, status.State)
 
 	require.NoError(t, <-errChan)
+}
+
+// errRevealStore is returned by revealFailStore when the swap stores
+// StatePreimageRevealed.
+var errRevealStore = errors.New("cannot store preimage revealed")
+
+// revealFailStore is a swap store that fails updates whose context is done,
+// as the SQL store does. If failReveal is set, it also fails to store
+// StatePreimageRevealed.
+type revealFailStore struct {
+	*loopdb.StoreMock
+
+	failReveal bool
+}
+
+// UpdateLoopOut fails if the context is done or if it should fail to store
+// StatePreimageRevealed. It passes all other updates to the wrapped store.
+func (s *revealFailStore) UpdateLoopOut(ctx context.Context,
+	hash lntypes.Hash, updateTime time.Time,
+	state loopdb.SwapStateData) error {
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if s.failReveal && state.State == loopdb.StatePreimageRevealed {
+		return errRevealStore
+	}
+
+	return s.StoreMock.UpdateLoopOut(ctx, hash, updateTime, state)
+}
+
+// errFetchSweep is returned by recordingSweepFetcher if it is set to fail.
+var errFetchSweep = errors.New("cannot fetch sweep")
+
+// recordingSweepFetcher is a sweep fetcher that records whether the batcher
+// fetched a sweep. The batcher fetches the sweep in AddSweep before it takes
+// the sweep over. If fail is set, the fetch fails, so AddSweep returns an
+// error before the batcher takes the sweep. If cancel is set, the fetch calls
+// it first, as if the client shut down while AddSweep ran.
+type recordingSweepFetcher struct {
+	sweepbatcher.SweepFetcher
+
+	fail    bool
+	cancel  context.CancelFunc
+	fetched atomic.Bool
+}
+
+// FetchSweep records the call and passes it to the wrapped fetcher.
+func (f *recordingSweepFetcher) FetchSweep(ctx context.Context,
+	hash lntypes.Hash, outpoint wire.OutPoint) (*sweepbatcher.SweepInfo,
+	error) {
+
+	f.fetched.Store(true)
+
+	if f.cancel != nil {
+		f.cancel()
+	}
+
+	if f.fail {
+		return nil, errFetchSweep
+	}
+
+	return f.SweepFetcher.FetchSweep(ctx, hash, outpoint)
+}
+
+// revealFailure says which step fails when the sweep timer of
+// TestLoopOutRevealStoredBeforeSweep fires.
+type revealFailure int
+
+const (
+	// revealStoreFails makes storing StatePreimageRevealed fail.
+	revealStoreFails revealFailure = iota
+
+	// revealAddSweepFails makes AddSweep fail.
+	revealAddSweepFails
+
+	// revealAddSweepShutdown makes AddSweep fail because the client shuts
+	// down while it runs.
+	revealAddSweepShutdown
+)
+
+// TestLoopOutRevealStoredBeforeSweep tests that the swap stores
+// StatePreimageRevealed before it hands the sweep to the sweepbatcher. If
+// storing the state fails, the sweep must not reach the sweepbatcher. If
+// AddSweep fails, also during shutdown, the swap must store its previous
+// state again, because the preimage was not revealed.
+func TestLoopOutRevealStoredBeforeSweep(t *testing.T) {
+	t.Run("store fails", func(t *testing.T) {
+		testLoopOutRevealStoredBeforeSweep(t, revealStoreFails)
+	})
+
+	t.Run("add sweep fails", func(t *testing.T) {
+		testLoopOutRevealStoredBeforeSweep(t, revealAddSweepFails)
+	})
+
+	t.Run("add sweep fails on shutdown", func(t *testing.T) {
+		testLoopOutRevealStoredBeforeSweep(t, revealAddSweepShutdown)
+	})
+}
+
+// testLoopOutRevealStoredBeforeSweep runs the swap until the sweep timer
+// fires and makes the given step fail.
+func testLoopOutRevealStoredBeforeSweep(t *testing.T,
+	failure revealFailure) {
+
+	defer test.Guard(t)()
+
+	lnd := test.NewMockLnd()
+	ctx := test.NewContext(t, lnd)
+	server := newServerMock(lnd)
+
+	testReq := *testRequest
+	testReq.Expiry = ctx.Lnd.Height + testLoopOutMinOnChainCltvDelta
+
+	storeMock := loopdb.NewStoreMock(t)
+	swapStore := &revealFailStore{
+		StoreMock:  storeMock,
+		failReveal: failure == revealStoreFails,
+	}
+	cfg := newSwapConfig(
+		&lnd.LndServices, swapStore, server, nil,
+		clock.NewTestClock(time.Unix(123, 0)),
+	)
+
+	initResult, err := newLoopOutSwap(
+		context.Background(), cfg, ctx.Lnd.Height, &testReq,
+	)
+	require.NoError(t, err)
+	swap := initResult.swap
+
+	sweeper := &sweep.Sweeper{Lnd: &lnd.LndServices}
+	blockEpochChan := make(chan any)
+	statusChan := make(chan SwapInfo)
+	expiryChan := make(chan time.Time)
+	timerFactory := func(_ time.Duration) <-chan time.Time {
+		return expiryChan
+	}
+
+	tctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	batcherStore := sweepbatcher.NewStoreMock()
+
+	sweepStore, err := sweepbatcher.NewSweepFetcherFromSwapStore(
+		cfg.store, lnd.ChainParams,
+	)
+	require.NoError(t, err)
+	sweepFetcher := &recordingSweepFetcher{
+		SweepFetcher: sweepStore,
+		fail:         failure != revealStoreFails,
+	}
+	if failure == revealAddSweepShutdown {
+		sweepFetcher.cancel = cancel
+	}
+
+	batcher := sweepbatcher.NewBatcher(
+		lnd.WalletKit, lnd.ChainNotifier, lnd.Signer,
+		mockMuSig2SignSweep, mockVerifySchnorrSigSuccess,
+		lnd.ChainParams, batcherStore, sweepFetcher,
+	)
+
+	go func() {
+		_ = batcher.Run(tctx)
+	}()
+
+	errChan := make(chan error, 1)
+	go func() {
+		errChan <- swap.execute(tctx, &executeConfig{
+			statusChan:       statusChan,
+			blockEpochChan:   blockEpochChan,
+			timerFactory:     timerFactory,
+			sweeper:          sweeper,
+			batcher:          batcher,
+			cancelSwap:       server.CancelLoopOutSwap,
+			verifySchnorrSig: mockVerifySchnorrSigFail,
+		}, ctx.Lnd.Height)
+	}()
+
+	storeMock.AssertLoopOutStored()
+	state := <-statusChan
+	require.Equal(t, loopdb.StateInitiated, state.State)
+
+	// Pay both invoices so that the server publishes the htlc.
+	signalSwapPaymentResult := ctx.AssertPaid(swapInvoiceDesc)
+	signalPrepaymentResult := ctx.AssertPaid(prepayInvoiceDesc)
+	signalSwapPaymentResult(nil)
+	signalPrepaymentResult(nil)
+
+	ctx.AssertRegisterConf(false, defaultConfirmations)
+
+	blockEpochChan <- ctx.Lnd.Height + 1
+
+	htlcTx := wire.NewMsgTx(2)
+	htlcTx.AddTxOut(&wire.TxOut{
+		Value:    int64(swap.AmountRequested),
+		PkScript: swap.htlc.PkScript,
+	})
+	htlcOutpoint := wire.OutPoint{Hash: htlcTx.TxHash()}
+
+	ctx.NotifyConf(htlcTx)
+	ctx.AssertTrackPayment()
+
+	// Fire the sweep timer.
+	expiryChan <- testTime
+
+	switch failure {
+	case revealAddSweepFails:
+		// The swap stores StatePreimageRevealed, AddSweep fails, and
+		// the swap stores StateInitiated again.
+		storeMock.AssertLoopOutState(loopdb.StatePreimageRevealed)
+		storeMock.AssertLoopOutState(loopdb.StateInitiated)
+
+		status := <-statusChan
+		require.Equal(t, loopdb.StateFailTemporary, status.State)
+		require.ErrorIs(t, <-errChan, errFetchSweep)
+		require.True(t, sweepFetcher.fetched.Load())
+		require.False(t, batcherStore.AssertSweepStored(htlcOutpoint))
+
+		return
+
+	case revealAddSweepShutdown:
+		// The swap context is canceled while AddSweep runs. The swap
+		// must still store StateInitiated again. It sends no update,
+		// because its context is done.
+		storeMock.AssertLoopOutState(loopdb.StatePreimageRevealed)
+		storeMock.AssertLoopOutState(loopdb.StateInitiated)
+
+		// The batcher shares the canceled context, so AddSweep
+		// returns ErrBatcherShuttingDown if Run has already exited,
+		// and context.Canceled otherwise.
+		err := <-errChan
+		require.True(t, errors.Is(err, context.Canceled) ||
+			errors.Is(err, sweepbatcher.ErrBatcherShuttingDown),
+			"unexpected error: %v", err)
+		require.False(t, batcherStore.AssertSweepStored(htlcOutpoint))
+
+		return
+	}
+
+	// The swap tries to store StatePreimageRevealed, which fails.
+	status := <-statusChan
+	require.Equal(t, loopdb.StateFailTemporary, status.State)
+	require.ErrorIs(t, <-errChan, errRevealStore)
+
+	// The swap must not have handed the sweep to the sweepbatcher, so the
+	// sweepbatcher neither watches nor stores it.
+	require.False(
+		t, sweepFetcher.fetched.Load(),
+		"sweep was handed to the sweepbatcher",
+	)
+	select {
+	case <-lnd.RegisterSpendChannel:
+		t.Fatal("sweepbatcher registered a spend")
+
+	default:
+	}
+	require.False(t, batcherStore.AssertSweepStored(htlcOutpoint))
 }
 
 // TestFailedOffChainCancellation tests sending of a cancellation message to
