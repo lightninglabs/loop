@@ -1,6 +1,7 @@
 package instantout
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/swap"
 	"github.com/lightninglabs/loop/swapserverrpc"
+	"github.com/lightningnetwork/lnd/chainntnfs"
 	"github.com/lightningnetwork/lnd/lnrpc"
 	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
 	"github.com/lightningnetwork/lnd/lntypes"
@@ -58,6 +60,13 @@ const (
 	// htlcRecoverySafetyDelta leaves one urgent confirmation target for
 	// the HTLC and another for its preimage sweep after recovery.
 	htlcRecoverySafetyDelta = 2 * urgentConfTarget
+
+	// htlcMinRecoveryBlocks is the number of blocks the htlc and its
+	// preimage sweep need at least: the htlc confirms in the next block
+	// and the sweep, which has a one block relative timelock, in the one
+	// after. With fewer blocks left before the htlc expiry, the server
+	// could take the htlc through the timeout path first.
+	htlcMinRecoveryBlocks = int32(2)
 )
 
 // InitInstantOutCtx contains the context for the InitInstantOutAction.
@@ -580,14 +589,51 @@ func (f *FSM) PushPreimageAction(ctx context.Context,
 	return OnSweeplessSweepPublished
 }
 
+// sweepWaitRetryDelay is how long the sweepless sweep wait waits before it
+// registers its notifications again after a notifier error.
+var sweepWaitRetryDelay = time.Minute
+
 // WaitForSweeplessSweepConfirmedAction waits for the sweepless sweep
-// transaction to be confirmed.
+// transaction to be confirmed. It also watches the reservation outpoints, as
+// the server can spend them with the htlc transaction instead. On every block
+// it publishes the sweep again, or the htlc transaction while the sweep is
+// too late to confirm before the htlc expires but the htlc can still be swept
+// in time. After an error it waits sweepWaitRetryDelay and registers its
+// notifications again.
 func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 	eventCtx fsm.EventContext) fsm.EventType {
 
+	// Cancel the notifications once this action returns.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	// handleErr retries the wait after an error, so that this action
+	// never returns fsm.OnError. It must not fall back to PublishHtlc,
+	// which publishes the htlc tx even when the htlc is about to expire or
+	// already expired, and the server could then take it through the
+	// timeout path. On shutdown we stay in this state instead, so that the
+	// wait resumes after a restart.
+	handleErr := func(err error) fsm.EventType {
+		if ctx.Err() != nil {
+			return fsm.NoOp
+		}
+
+		f.LastActionError = err
+		f.Errorf("sweepless sweep wait failed, retrying in %v: %v",
+			sweepWaitRetryDelay, err)
+
+		select {
+		case <-time.After(sweepWaitRetryDelay):
+			return OnRecover
+
+		case <-ctx.Done():
+			return fsm.NoOp
+		}
+	}
+
 	pkscript, err := txscript.PayToAddrScript(f.InstantOut.sweepAddress)
 	if err != nil {
-		return f.HandleError(err)
+		return handleErr(err)
 	}
 
 	confChan, confErrChan, err := f.cfg.ChainNotifier.
@@ -596,17 +642,48 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 			1, f.InstantOut.initiationHeight,
 		)
 	if err != nil {
-		return f.HandleError(err)
+		return handleErr(err)
+	}
+
+	spendChan, spendErrChan, err := f.watchReservationSpends(ctx)
+	if err != nil {
+		return handleErr(err)
+	}
+
+	// lnd sends the current block right after the registration, so we
+	// also publish when we enter this state.
+	blockChan, blockErrChan, err := f.cfg.ChainNotifier.
+		RegisterBlockEpochNtfn(ctx)
+	if err != nil {
+		return handleErr(err)
 	}
 
 	for {
 		select {
-		case spendErr := <-confErrChan:
-			f.LastActionError = spendErr
-			f.Errorf("error listening for sweepless sweep "+
-				"confirmation: %v", spendErr)
+		case height := <-blockChan:
+			f.publishSweepOrHtlc(ctx, height)
 
-			return OnErrorPublishHtlc
+		case err := <-blockErrChan:
+			return handleErr(fmt.Errorf("block epoch: %w", err))
+
+		case err := <-confErrChan:
+			return handleErr(fmt.Errorf("sweepless sweep "+
+				"confirmation: %w", err))
+
+		case err := <-spendErrChan:
+			return handleErr(fmt.Errorf("reservation spend: %w",
+				err))
+
+		case spend := <-spendChan:
+			if spend == nil || spend.SpendingTx == nil {
+				return handleErr(errors.New("invalid " +
+					"reservation spend"))
+			}
+
+			return f.handleReservationSpend(spend, pkscript)
+
+		case <-ctx.Done():
+			return fsm.NoOp
 
 		case conf := <-confChan:
 			f.InstantOut.
@@ -615,6 +692,166 @@ func (f *FSM) WaitForSweeplessSweepConfirmedAction(ctx context.Context,
 			return OnSweeplessSweepConfirmed
 		}
 	}
+}
+
+// publishSweepOrHtlc publishes the sweepless sweep again, in case it dropped
+// out of the mempool. Once the height is too close to the htlc expiry, it
+// publishes the htlc transaction instead. That leaves time to sweep the htlc
+// with the preimage before the server can take it through the timeout path.
+// Once fewer than htlcMinRecoveryBlocks are left, the htlc and its sweep
+// can no longer both confirm before that, so it publishes the sweepless
+// sweep again: it stays valid until the reservations expire. The
+// reservation spend decides how the swap goes on, so publish errors are
+// only logged.
+func (f *FSM) publishSweepOrHtlc(ctx context.Context, height int32) {
+	hash := f.InstantOut.swapPreimage.Hash()
+	tx := f.InstantOut.FinalizedSweeplessSweepTx
+	label := fmt.Sprintf("sweepless-sweep-%v", hash)
+
+	err := f.checkHtlcRecoveryHeight(height)
+	blocksLeft := int64(f.InstantOut.CltvExpiry) - int64(height)
+	htlcTooLate := blocksLeft < int64(htlcMinRecoveryBlocks)
+	if err != nil && !htlcTooLate {
+		f.Errorf("sweepless sweep not confirmed in time, publishing "+
+			"htlc tx: %v", err)
+
+		tx = f.InstantOut.finalizedHtlcTx
+		label = fmt.Sprintf("htlc-%v", hash)
+	}
+
+	if tx == nil {
+		return
+	}
+
+	err = f.cfg.Wallet.PublishTransaction(ctx, tx, label)
+	if err != nil {
+		f.Errorf("unable to publish %v: %v", label, err)
+	}
+}
+
+// checkHtlcRecoveryHeight returns an error if, at the given height, the htlc
+// or a reservation expires too soon to still confirm the htlc and its
+// preimage sweep. These are the checks PushPreimageAction runs on recovery,
+// except that the htlc check also trips when exactly htlcRecoverySafetyDelta
+// blocks are left: the server can spend the htlc through its timeout path
+// in the block after the expiry height, so the htlc and its sweep must both
+// confirm by the expiry height. The reservation check is defensive: init
+// only accepts reservations that expire at least htlcExpiryDelta blocks
+// after the htlc, so it only trips once the htlc has expired.
+func (f *FSM) checkHtlcRecoveryHeight(height int32) error {
+	minHtlcExpiry := int64(height) + int64(htlcRecoverySafetyDelta)
+	if int64(f.InstantOut.CltvExpiry) <= minHtlcExpiry {
+		return fmt.Errorf("htlc expires at height %d, before safety "+
+			"height %d", f.InstantOut.CltvExpiry, minHtlcExpiry)
+	}
+
+	minReservationExpiry := int64(height) + int64(htlcExpiryDelta)
+	for _, res := range f.InstantOut.Reservations {
+		if int64(res.Expiry) >= minReservationExpiry {
+			continue
+		}
+
+		return fmt.Errorf("reservation %x expires at height %d, "+
+			"before safety height %d", res.ID, res.Expiry,
+			minReservationExpiry)
+	}
+
+	return nil
+}
+
+// watchReservationSpends registers a spend notification for each reservation
+// outpoint. It returns a channel that delivers the confirmed spends and one
+// that delivers the notifier errors of all reservations.
+func (f *FSM) watchReservationSpends(ctx context.Context) (
+	chan *chainntnfs.SpendDetail, chan error, error) {
+
+	numRes := len(f.InstantOut.Reservations)
+	spendChan := make(chan *chainntnfs.SpendDetail, numRes)
+	errChan := make(chan error, numRes)
+
+	for _, res := range f.InstantOut.Reservations {
+		pkScript, err := res.GetPkScript()
+		if err != nil {
+			return nil, nil, err
+		}
+
+		resSpendChan, resErrChan, err := f.cfg.ChainNotifier.
+			RegisterSpendNtfn(
+				ctx, res.Outpoint, pkScript,
+				res.InitiationHeight,
+			)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		// Each goroutine sends at most once into the buffered
+		// channels, so it never blocks.
+		go func() {
+			select {
+			case spend := <-resSpendChan:
+				spendChan <- spend
+
+			case err := <-resErrChan:
+				errChan <- err
+
+			case <-ctx.Done():
+			}
+		}()
+	}
+
+	return spendChan, errChan, nil
+}
+
+// handleReservationSpend returns the event for a confirmed spend of a
+// reservation outpoint. The spend and its spending tx must not be nil.
+func (f *FSM) handleReservationSpend(spend *chainntnfs.SpendDetail,
+	sweepPkScript []byte) fsm.EventType {
+
+	spendTx := spend.SpendingTx
+	spendTxHash := spendTx.TxHash()
+
+	// Our sweepless sweep spends the reservation through the key path,
+	// which needs our signature, and pays to our sweep address. Don't rely
+	// on SweepTxHash alone, a restart in PushPreimage may have published a
+	// second sweep with another hash. Don't rely on the address alone
+	// either: after the reservation expiry, the server can spend it
+	// through the expiry leaf and add an output to our address.
+	keyPath := false
+	if int(spend.SpenderInputIndex) < len(spendTx.TxIn) {
+		witness := spendTx.TxIn[spend.SpenderInputIndex].Witness
+		keyPath = len(witness) == 1
+	}
+
+	for _, txOut := range spendTx.TxOut {
+		if !keyPath || !bytes.Equal(txOut.PkScript, sweepPkScript) {
+			continue
+		}
+
+		f.InstantOut.SweepTxHash = &spendTxHash
+		f.InstantOut.sweepConfirmationHeight = uint32(
+			spend.SpendingHeight,
+		)
+
+		return OnSweeplessSweepConfirmed
+	}
+
+	// The server can publish the htlc transaction it holds our
+	// signatures for. As we revealed the preimage, sweep the htlc.
+	htlcTx := f.InstantOut.finalizedHtlcTx
+	if htlcTx != nil && spendTxHash == htlcTx.TxHash() {
+		f.Infof("htlc tx %v spent the reservations, sweeping htlc",
+			spendTxHash)
+
+		return OnHtlcPublished
+	}
+
+	// Neither our sweep nor the htlc can confirm anymore, so publishing
+	// the htlc is of no use.
+	f.LastActionError = fmt.Errorf("reservation outpoint %v spent by "+
+		"unknown tx %v", spend.SpentOutPoint, spendTxHash)
+	f.Errorf("%v", f.LastActionError)
+
+	return OnUnknownSpend
 }
 
 // PublishHtlcAction publishes the htlc transaction and the htlc sweep

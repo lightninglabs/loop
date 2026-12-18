@@ -51,6 +51,16 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* An instant out now publishes its cooperative sweep again on every block
+  while it waits for the sweep to confirm. If the sweep has not confirmed
+  shortly before the swap's htlc expires, the client publishes the htlc
+  transaction and sweeps it with the preimage, and goes back to the sweep
+  once the htlc could no longer be swept in time. The client also follows
+  the htlc path when the htlc transaction confirms in place of the sweep. If
+  another transaction spends the swap's reservations, the swap now fails
+  instead of waiting forever. A notifier error during this wait no longer
+  stops the swap.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
