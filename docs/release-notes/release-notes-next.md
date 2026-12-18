@@ -51,6 +51,11 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* A static address Loop In that waits for its published HTLC timeout sweep to
+  confirm now keeps watching after a chain notifier error. Before, such an
+  error moved the Loop In to `Failed` although the refund was already
+  published.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
