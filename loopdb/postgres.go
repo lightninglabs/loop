@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io/fs"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +21,8 @@ import (
 )
 
 const (
-	dsnTemplate = "postgres://%v:%v@%v:%d/%v?sslmode=%v"
+	// postgresScheme is the URL scheme of a postgres DSN.
+	postgresScheme = "postgres"
 
 	// defaultMaxConns is the maximum number of open connections to the
 	// database server if no limit is configured. lnd and tapd use the same
@@ -60,8 +64,25 @@ func (s *PostgresConfig) DSN(hidePassword bool) string {
 		password = "****"
 	}
 
-	return fmt.Sprintf(dsnTemplate, s.User, password, s.Host, s.Port,
-		s.DBName, sslMode)
+	// Build the DSN as a URL so that characters with a special meaning in
+	// URLs, such as '/', '@' or '#' in the password, are escaped.
+	dsn := url.URL{
+		Scheme:   postgresScheme,
+		User:     url.UserPassword(s.User, password),
+		Host:     net.JoinHostPort(s.Host, strconv.Itoa(s.Port)),
+		Path:     "/" + s.DBName,
+		RawQuery: url.Values{"sslmode": {sslMode}}.Encode(),
+	}
+
+	// The placeholder must show up as is in the logs, so add it after the
+	// DSN is escaped. The username is escaped, so the first '@' ends it.
+	if hidePassword {
+		dsn.User = url.User(s.User)
+
+		return strings.Replace(dsn.String(), "@", ":"+password+"@", 1)
+	}
+
+	return dsn.String()
 }
 
 // PostgresStore is a database store implementation that uses a Postgres
