@@ -51,6 +51,14 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* `loopd` no longer hangs on shutdown when lnd stops or restarts under it.
+  When more internal goroutines reported an error than the internal error
+  channel could hold, the extra ones blocked forever and the daemon kept its
+  macaroon database locked, so a new `loopd` failed to start.
+  [PR #1337](https://github.com/lightninglabs/loop/pull/1337)
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
+
+- Cyberguru1
