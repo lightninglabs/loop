@@ -18,6 +18,9 @@ const _ = grpc.SupportPackageIsVersion7
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AssetReservationsClient interface {
+	// DiscoverAssets lists server offers without requesting a quote or
+	// creating a purchase. Availability is checked again at quote time.
+	DiscoverAssets(ctx context.Context, in *DiscoverClientAssetsRequest, opts ...grpc.CallOption) (*DiscoverClientAssetsResponse, error)
 	Buy(ctx context.Context, in *BuyAssetReservationRequest, opts ...grpc.CallOption) (*ClientAssetReservation, error)
 	Get(ctx context.Context, in *ClientAssetReservationSelector, opts ...grpc.CallOption) (*ClientAssetReservation, error)
 	List(ctx context.Context, in *ListClientAssetReservationsRequest, opts ...grpc.CallOption) (*ListClientAssetReservationsResponse, error)
@@ -30,6 +33,15 @@ type assetReservationsClient struct {
 
 func NewAssetReservationsClient(cc grpc.ClientConnInterface) AssetReservationsClient {
 	return &assetReservationsClient{cc}
+}
+
+func (c *assetReservationsClient) DiscoverAssets(ctx context.Context, in *DiscoverClientAssetsRequest, opts ...grpc.CallOption) (*DiscoverClientAssetsResponse, error) {
+	out := new(DiscoverClientAssetsResponse)
+	err := c.cc.Invoke(ctx, "/looprpc.AssetReservations/DiscoverAssets", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *assetReservationsClient) Buy(ctx context.Context, in *BuyAssetReservationRequest, opts ...grpc.CallOption) (*ClientAssetReservation, error) {
@@ -72,6 +84,9 @@ func (c *assetReservationsClient) Approve(ctx context.Context, in *ApproveAssetR
 // All implementations must embed UnimplementedAssetReservationsServer
 // for forward compatibility
 type AssetReservationsServer interface {
+	// DiscoverAssets lists server offers without requesting a quote or
+	// creating a purchase. Availability is checked again at quote time.
+	DiscoverAssets(context.Context, *DiscoverClientAssetsRequest) (*DiscoverClientAssetsResponse, error)
 	Buy(context.Context, *BuyAssetReservationRequest) (*ClientAssetReservation, error)
 	Get(context.Context, *ClientAssetReservationSelector) (*ClientAssetReservation, error)
 	List(context.Context, *ListClientAssetReservationsRequest) (*ListClientAssetReservationsResponse, error)
@@ -83,6 +98,9 @@ type AssetReservationsServer interface {
 type UnimplementedAssetReservationsServer struct {
 }
 
+func (UnimplementedAssetReservationsServer) DiscoverAssets(context.Context, *DiscoverClientAssetsRequest) (*DiscoverClientAssetsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DiscoverAssets not implemented")
+}
 func (UnimplementedAssetReservationsServer) Buy(context.Context, *BuyAssetReservationRequest) (*ClientAssetReservation, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Buy not implemented")
 }
@@ -106,6 +124,24 @@ type UnsafeAssetReservationsServer interface {
 
 func RegisterAssetReservationsServer(s grpc.ServiceRegistrar, srv AssetReservationsServer) {
 	s.RegisterService(&AssetReservations_ServiceDesc, srv)
+}
+
+func _AssetReservations_DiscoverAssets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiscoverClientAssetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AssetReservationsServer).DiscoverAssets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/looprpc.AssetReservations/DiscoverAssets",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AssetReservationsServer).DiscoverAssets(ctx, req.(*DiscoverClientAssetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _AssetReservations_Buy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -187,6 +223,10 @@ var AssetReservations_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "looprpc.AssetReservations",
 	HandlerType: (*AssetReservationsServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "DiscoverAssets",
+			Handler:    _AssetReservations_DiscoverAssets_Handler,
+		},
 		{
 			MethodName: "Buy",
 			Handler:    _AssetReservations_Buy_Handler,

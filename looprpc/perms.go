@@ -13,6 +13,10 @@ var RequiredPermissions = map[string][]bakery.Op{
 		Entity: "swap",
 		Action: "execute",
 	}},
+	"/looprpc.AssetReservations/DiscoverAssets": {{
+		Entity: "swap",
+		Action: "read",
+	}},
 	"/looprpc.AssetReservations/Get": {{
 		Entity: "swap",
 		Action: "read",

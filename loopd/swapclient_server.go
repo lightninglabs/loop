@@ -165,6 +165,8 @@ type staticAddressDepositManager interface {
 
 // assetReservationManager is the reservation behavior used by the RPC server.
 type assetReservationManager interface {
+	DiscoverAssets(context.Context) ([]*looprpc.ClientReservationAsset, error)
+
 	// NewPurchase saves an unpaid purchase or resumes the same ID when its
 	// asset and amount match. The skip flag applies only to new purchases;
 	// payment requires a separate approval.
@@ -3670,6 +3672,22 @@ func marshalFixedPoint(bigIntFixedPoint *rfqmath.BigIntFixedPoint,
 		Coefficient: bigIntFixedPoint.Coefficient.String(),
 		Scale:       uint32(bigIntFixedPoint.Scale),
 	}
+}
+
+// DiscoverAssets returns available selectors without creating a purchase.
+func (s *swapClientServer) DiscoverAssets(ctx context.Context,
+	_ *looprpc.DiscoverClientAssetsRequest) (
+	*looprpc.DiscoverClientAssetsResponse, error) {
+
+	unavailable := status.Error(codes.Unavailable, "reservation unavailable")
+	if s.assetReservationManager == nil {
+		return nil, unavailable
+	}
+	assets, err := s.assetReservationManager.DiscoverAssets(ctx)
+	if err != nil {
+		return nil, unavailable
+	}
+	return &looprpc.DiscoverClientAssetsResponse{Assets: assets}, nil
 }
 
 func assetReservationResult(r *assetreservation.Reservation, err error) (

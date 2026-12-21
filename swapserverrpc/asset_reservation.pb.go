@@ -110,6 +110,150 @@ func (AssetReservationStatus) EnumDescriptor() ([]byte, []int) {
 	return file_asset_reservation_proto_rawDescGZIP(), []int{0}
 }
 
+type DiscoverAssetsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverAssetsRequest) Reset() {
+	*x = DiscoverAssetsRequest{}
+	mi := &file_asset_reservation_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverAssetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverAssetsRequest) ProtoMessage() {}
+
+func (x *DiscoverAssetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_asset_reservation_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverAssetsRequest.ProtoReflect.Descriptor instead.
+func (*DiscoverAssetsRequest) Descriptor() ([]byte, []int) {
+	return file_asset_reservation_proto_rawDescGZIP(), []int{0}
+}
+
+type DiscoverAssetsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Assets        []*ReservationAsset    `protobuf:"bytes,1,rep,name=assets,proto3" json:"assets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverAssetsResponse) Reset() {
+	*x = DiscoverAssetsResponse{}
+	mi := &file_asset_reservation_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverAssetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverAssetsResponse) ProtoMessage() {}
+
+func (x *DiscoverAssetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_asset_reservation_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverAssetsResponse.ProtoReflect.Descriptor instead.
+func (*DiscoverAssetsResponse) Descriptor() ([]byte, []int) {
+	return file_asset_reservation_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *DiscoverAssetsResponse) GetAssets() []*ReservationAsset {
+	if x != nil {
+		return x.Assets
+	}
+	return nil
+}
+
+// Each offer has one selector. Verify the identifier independently before
+// buying. The display name alone cannot authenticate an asset.
+type ReservationAsset struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Exact 32-byte issuance ID, absent for a group offer.
+	AssetId []byte `protobuf:"bytes,2,opt,name=asset_id,json=assetId,proto3" json:"asset_id,omitempty"`
+	// Compressed 33-byte tweaked group key, absent for an exact offer.
+	GroupKey      []byte `protobuf:"bytes,3,opt,name=group_key,json=groupKey,proto3" json:"group_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReservationAsset) Reset() {
+	*x = ReservationAsset{}
+	mi := &file_asset_reservation_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReservationAsset) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReservationAsset) ProtoMessage() {}
+
+func (x *ReservationAsset) ProtoReflect() protoreflect.Message {
+	mi := &file_asset_reservation_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReservationAsset.ProtoReflect.Descriptor instead.
+func (*ReservationAsset) Descriptor() ([]byte, []int) {
+	return file_asset_reservation_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ReservationAsset) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ReservationAsset) GetAssetId() []byte {
+	if x != nil {
+		return x.AssetId
+	}
+	return nil
+}
+
+func (x *ReservationAsset) GetGroupKey() []byte {
+	if x != nil {
+		return x.GroupKey
+	}
+	return nil
+}
+
 type QuoteAssetReservationRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Reservation protocol version: 0 for an exact asset ID, 1 for a group
@@ -143,7 +287,7 @@ type QuoteAssetReservationRequest struct {
 
 func (x *QuoteAssetReservationRequest) Reset() {
 	*x = QuoteAssetReservationRequest{}
-	mi := &file_asset_reservation_proto_msgTypes[0]
+	mi := &file_asset_reservation_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -155,7 +299,7 @@ func (x *QuoteAssetReservationRequest) String() string {
 func (*QuoteAssetReservationRequest) ProtoMessage() {}
 
 func (x *QuoteAssetReservationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[0]
+	mi := &file_asset_reservation_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -168,7 +312,7 @@ func (x *QuoteAssetReservationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuoteAssetReservationRequest.ProtoReflect.Descriptor instead.
 func (*QuoteAssetReservationRequest) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{0}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *QuoteAssetReservationRequest) GetProtocolVersion() uint32 {
@@ -229,7 +373,7 @@ type AssetReservationSelector struct {
 
 func (x *AssetReservationSelector) Reset() {
 	*x = AssetReservationSelector{}
-	mi := &file_asset_reservation_proto_msgTypes[1]
+	mi := &file_asset_reservation_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -241,7 +385,7 @@ func (x *AssetReservationSelector) String() string {
 func (*AssetReservationSelector) ProtoMessage() {}
 
 func (x *AssetReservationSelector) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[1]
+	mi := &file_asset_reservation_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -254,7 +398,7 @@ func (x *AssetReservationSelector) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetReservationSelector.ProtoReflect.Descriptor instead.
 func (*AssetReservationSelector) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{1}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AssetReservationSelector) GetSelector() isAssetReservationSelector_Selector {
@@ -317,7 +461,7 @@ type CancelAssetReservationRequest struct {
 
 func (x *CancelAssetReservationRequest) Reset() {
 	*x = CancelAssetReservationRequest{}
-	mi := &file_asset_reservation_proto_msgTypes[2]
+	mi := &file_asset_reservation_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +473,7 @@ func (x *CancelAssetReservationRequest) String() string {
 func (*CancelAssetReservationRequest) ProtoMessage() {}
 
 func (x *CancelAssetReservationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[2]
+	mi := &file_asset_reservation_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,7 +486,7 @@ func (x *CancelAssetReservationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAssetReservationRequest.ProtoReflect.Descriptor instead.
 func (*CancelAssetReservationRequest) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{2}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CancelAssetReservationRequest) GetReservation() *AssetReservationSelector {
@@ -388,7 +532,7 @@ type AssetReservationTerms struct {
 
 func (x *AssetReservationTerms) Reset() {
 	*x = AssetReservationTerms{}
-	mi := &file_asset_reservation_proto_msgTypes[3]
+	mi := &file_asset_reservation_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -400,7 +544,7 @@ func (x *AssetReservationTerms) String() string {
 func (*AssetReservationTerms) ProtoMessage() {}
 
 func (x *AssetReservationTerms) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[3]
+	mi := &file_asset_reservation_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -413,7 +557,7 @@ func (x *AssetReservationTerms) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetReservationTerms.ProtoReflect.Descriptor instead.
 func (*AssetReservationTerms) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{3}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AssetReservationTerms) GetAssetId() []byte {
@@ -517,7 +661,7 @@ type AssetReservationQuote struct {
 
 func (x *AssetReservationQuote) Reset() {
 	*x = AssetReservationQuote{}
-	mi := &file_asset_reservation_proto_msgTypes[4]
+	mi := &file_asset_reservation_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -529,7 +673,7 @@ func (x *AssetReservationQuote) String() string {
 func (*AssetReservationQuote) ProtoMessage() {}
 
 func (x *AssetReservationQuote) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[4]
+	mi := &file_asset_reservation_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -542,7 +686,7 @@ func (x *AssetReservationQuote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetReservationQuote.ProtoReflect.Descriptor instead.
 func (*AssetReservationQuote) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{4}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AssetReservationQuote) GetReservationId() []byte {
@@ -699,7 +843,7 @@ type AssetReservation struct {
 
 func (x *AssetReservation) Reset() {
 	*x = AssetReservation{}
-	mi := &file_asset_reservation_proto_msgTypes[5]
+	mi := &file_asset_reservation_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -711,7 +855,7 @@ func (x *AssetReservation) String() string {
 func (*AssetReservation) ProtoMessage() {}
 
 func (x *AssetReservation) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[5]
+	mi := &file_asset_reservation_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -724,7 +868,7 @@ func (x *AssetReservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetReservation.ProtoReflect.Descriptor instead.
 func (*AssetReservation) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{5}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AssetReservation) GetReservationId() []byte {
@@ -826,7 +970,7 @@ type ListAssetReservationsRequest struct {
 
 func (x *ListAssetReservationsRequest) Reset() {
 	*x = ListAssetReservationsRequest{}
-	mi := &file_asset_reservation_proto_msgTypes[6]
+	mi := &file_asset_reservation_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -838,7 +982,7 @@ func (x *ListAssetReservationsRequest) String() string {
 func (*ListAssetReservationsRequest) ProtoMessage() {}
 
 func (x *ListAssetReservationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[6]
+	mi := &file_asset_reservation_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +995,7 @@ func (x *ListAssetReservationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAssetReservationsRequest.ProtoReflect.Descriptor instead.
 func (*ListAssetReservationsRequest) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{6}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListAssetReservationsRequest) GetLimit() uint32 {
@@ -882,7 +1026,7 @@ type ListAssetReservationsResponse struct {
 
 func (x *ListAssetReservationsResponse) Reset() {
 	*x = ListAssetReservationsResponse{}
-	mi := &file_asset_reservation_proto_msgTypes[7]
+	mi := &file_asset_reservation_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -894,7 +1038,7 @@ func (x *ListAssetReservationsResponse) String() string {
 func (*ListAssetReservationsResponse) ProtoMessage() {}
 
 func (x *ListAssetReservationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[7]
+	mi := &file_asset_reservation_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -907,7 +1051,7 @@ func (x *ListAssetReservationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAssetReservationsResponse.ProtoReflect.Descriptor instead.
 func (*ListAssetReservationsResponse) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{7}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListAssetReservationsResponse) GetReservations() []*AssetReservation {
@@ -942,7 +1086,7 @@ type AssetReservationProof struct {
 
 func (x *AssetReservationProof) Reset() {
 	*x = AssetReservationProof{}
-	mi := &file_asset_reservation_proto_msgTypes[8]
+	mi := &file_asset_reservation_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -954,7 +1098,7 @@ func (x *AssetReservationProof) String() string {
 func (*AssetReservationProof) ProtoMessage() {}
 
 func (x *AssetReservationProof) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[8]
+	mi := &file_asset_reservation_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -967,7 +1111,7 @@ func (x *AssetReservationProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetReservationProof.ProtoReflect.Descriptor instead.
 func (*AssetReservationProof) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{8}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AssetReservationProof) GetReservationId() []byte {
@@ -1014,7 +1158,7 @@ type AssetReservationGroup struct {
 
 func (x *AssetReservationGroup) Reset() {
 	*x = AssetReservationGroup{}
-	mi := &file_asset_reservation_proto_msgTypes[9]
+	mi := &file_asset_reservation_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1026,7 +1170,7 @@ func (x *AssetReservationGroup) String() string {
 func (*AssetReservationGroup) ProtoMessage() {}
 
 func (x *AssetReservationGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_asset_reservation_proto_msgTypes[9]
+	mi := &file_asset_reservation_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1039,7 +1183,7 @@ func (x *AssetReservationGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetReservationGroup.ProtoReflect.Descriptor instead.
 func (*AssetReservationGroup) Descriptor() ([]byte, []int) {
-	return file_asset_reservation_proto_rawDescGZIP(), []int{9}
+	return file_asset_reservation_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AssetReservationGroup) GetGroupKey() []byte {
@@ -1067,7 +1211,14 @@ var File_asset_reservation_proto protoreflect.FileDescriptor
 
 const file_asset_reservation_proto_rawDesc = "" +
 	"\n" +
-	"\x17asset_reservation.proto\x12\alooprpc\"\xdf\x01\n" +
+	"\x17asset_reservation.proto\x12\alooprpc\"\x17\n" +
+	"\x15DiscoverAssetsRequest\"K\n" +
+	"\x16DiscoverAssetsResponse\x121\n" +
+	"\x06assets\x18\x01 \x03(\v2\x19.looprpc.ReservationAssetR\x06assets\"^\n" +
+	"\x10ReservationAsset\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\basset_id\x18\x02 \x01(\fR\aassetId\x12\x1b\n" +
+	"\tgroup_key\x18\x03 \x01(\fR\bgroupKey\"\xdf\x01\n" +
 	"\x1cQuoteAssetReservationRequest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12%\n" +
 	"\x0ereservation_id\x18\x02 \x01(\fR\rreservationId\x12\x19\n" +
@@ -1150,8 +1301,9 @@ const file_asset_reservation_proto_rawDesc = "" +
 	"\x1bASSET_RESERVATION_CANCELING\x10\x06\x12\x1e\n" +
 	"\x1aASSET_RESERVATION_CANCELED\x10\a\x12\x1d\n" +
 	"\x19ASSET_RESERVATION_EXPIRED\x10\b\x12 \n" +
-	"\x1cASSET_RESERVATION_NEED_ADMIN\x10\t2\xed\x03\n" +
-	"\x17AssetReservationService\x12Y\n" +
+	"\x1cASSET_RESERVATION_NEED_ADMIN\x10\t2\xc0\x04\n" +
+	"\x17AssetReservationService\x12Q\n" +
+	"\x0eDiscoverAssets\x12\x1e.looprpc.DiscoverAssetsRequest\x1a\x1f.looprpc.DiscoverAssetsResponse\x12Y\n" +
 	"\x15QuoteAssetReservation\x12%.looprpc.QuoteAssetReservationRequest\x1a\x19.looprpc.AssetReservation\x12S\n" +
 	"\x13GetAssetReservation\x12!.looprpc.AssetReservationSelector\x1a\x19.looprpc.AssetReservation\x12f\n" +
 	"\x15ListAssetReservations\x12%.looprpc.ListAssetReservationsRequest\x1a&.looprpc.ListAssetReservationsResponse\x12]\n" +
@@ -1171,42 +1323,48 @@ func file_asset_reservation_proto_rawDescGZIP() []byte {
 }
 
 var file_asset_reservation_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_asset_reservation_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_asset_reservation_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_asset_reservation_proto_goTypes = []any{
 	(AssetReservationStatus)(0),           // 0: looprpc.AssetReservationStatus
-	(*QuoteAssetReservationRequest)(nil),  // 1: looprpc.QuoteAssetReservationRequest
-	(*AssetReservationSelector)(nil),      // 2: looprpc.AssetReservationSelector
-	(*CancelAssetReservationRequest)(nil), // 3: looprpc.CancelAssetReservationRequest
-	(*AssetReservationTerms)(nil),         // 4: looprpc.AssetReservationTerms
-	(*AssetReservationQuote)(nil),         // 5: looprpc.AssetReservationQuote
-	(*AssetReservation)(nil),              // 6: looprpc.AssetReservation
-	(*ListAssetReservationsRequest)(nil),  // 7: looprpc.ListAssetReservationsRequest
-	(*ListAssetReservationsResponse)(nil), // 8: looprpc.ListAssetReservationsResponse
-	(*AssetReservationProof)(nil),         // 9: looprpc.AssetReservationProof
-	(*AssetReservationGroup)(nil),         // 10: looprpc.AssetReservationGroup
+	(*DiscoverAssetsRequest)(nil),         // 1: looprpc.DiscoverAssetsRequest
+	(*DiscoverAssetsResponse)(nil),        // 2: looprpc.DiscoverAssetsResponse
+	(*ReservationAsset)(nil),              // 3: looprpc.ReservationAsset
+	(*QuoteAssetReservationRequest)(nil),  // 4: looprpc.QuoteAssetReservationRequest
+	(*AssetReservationSelector)(nil),      // 5: looprpc.AssetReservationSelector
+	(*CancelAssetReservationRequest)(nil), // 6: looprpc.CancelAssetReservationRequest
+	(*AssetReservationTerms)(nil),         // 7: looprpc.AssetReservationTerms
+	(*AssetReservationQuote)(nil),         // 8: looprpc.AssetReservationQuote
+	(*AssetReservation)(nil),              // 9: looprpc.AssetReservation
+	(*ListAssetReservationsRequest)(nil),  // 10: looprpc.ListAssetReservationsRequest
+	(*ListAssetReservationsResponse)(nil), // 11: looprpc.ListAssetReservationsResponse
+	(*AssetReservationProof)(nil),         // 12: looprpc.AssetReservationProof
+	(*AssetReservationGroup)(nil),         // 13: looprpc.AssetReservationGroup
 }
 var file_asset_reservation_proto_depIdxs = []int32{
-	2,  // 0: looprpc.CancelAssetReservationRequest.reservation:type_name -> looprpc.AssetReservationSelector
-	4,  // 1: looprpc.AssetReservationQuote.terms:type_name -> looprpc.AssetReservationTerms
-	10, // 2: looprpc.AssetReservationQuote.group:type_name -> looprpc.AssetReservationGroup
-	5,  // 3: looprpc.AssetReservation.quote:type_name -> looprpc.AssetReservationQuote
-	0,  // 4: looprpc.AssetReservation.state:type_name -> looprpc.AssetReservationStatus
-	6,  // 5: looprpc.ListAssetReservationsResponse.reservations:type_name -> looprpc.AssetReservation
-	1,  // 6: looprpc.AssetReservationService.QuoteAssetReservation:input_type -> looprpc.QuoteAssetReservationRequest
-	2,  // 7: looprpc.AssetReservationService.GetAssetReservation:input_type -> looprpc.AssetReservationSelector
-	7,  // 8: looprpc.AssetReservationService.ListAssetReservations:input_type -> looprpc.ListAssetReservationsRequest
-	2,  // 9: looprpc.AssetReservationService.GetAssetReservationProof:input_type -> looprpc.AssetReservationSelector
-	3,  // 10: looprpc.AssetReservationService.CancelAssetReservation:input_type -> looprpc.CancelAssetReservationRequest
-	6,  // 11: looprpc.AssetReservationService.QuoteAssetReservation:output_type -> looprpc.AssetReservation
-	6,  // 12: looprpc.AssetReservationService.GetAssetReservation:output_type -> looprpc.AssetReservation
-	8,  // 13: looprpc.AssetReservationService.ListAssetReservations:output_type -> looprpc.ListAssetReservationsResponse
-	9,  // 14: looprpc.AssetReservationService.GetAssetReservationProof:output_type -> looprpc.AssetReservationProof
-	6,  // 15: looprpc.AssetReservationService.CancelAssetReservation:output_type -> looprpc.AssetReservation
-	11, // [11:16] is the sub-list for method output_type
-	6,  // [6:11] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	3,  // 0: looprpc.DiscoverAssetsResponse.assets:type_name -> looprpc.ReservationAsset
+	5,  // 1: looprpc.CancelAssetReservationRequest.reservation:type_name -> looprpc.AssetReservationSelector
+	7,  // 2: looprpc.AssetReservationQuote.terms:type_name -> looprpc.AssetReservationTerms
+	13, // 3: looprpc.AssetReservationQuote.group:type_name -> looprpc.AssetReservationGroup
+	8,  // 4: looprpc.AssetReservation.quote:type_name -> looprpc.AssetReservationQuote
+	0,  // 5: looprpc.AssetReservation.state:type_name -> looprpc.AssetReservationStatus
+	9,  // 6: looprpc.ListAssetReservationsResponse.reservations:type_name -> looprpc.AssetReservation
+	1,  // 7: looprpc.AssetReservationService.DiscoverAssets:input_type -> looprpc.DiscoverAssetsRequest
+	4,  // 8: looprpc.AssetReservationService.QuoteAssetReservation:input_type -> looprpc.QuoteAssetReservationRequest
+	5,  // 9: looprpc.AssetReservationService.GetAssetReservation:input_type -> looprpc.AssetReservationSelector
+	10, // 10: looprpc.AssetReservationService.ListAssetReservations:input_type -> looprpc.ListAssetReservationsRequest
+	5,  // 11: looprpc.AssetReservationService.GetAssetReservationProof:input_type -> looprpc.AssetReservationSelector
+	6,  // 12: looprpc.AssetReservationService.CancelAssetReservation:input_type -> looprpc.CancelAssetReservationRequest
+	2,  // 13: looprpc.AssetReservationService.DiscoverAssets:output_type -> looprpc.DiscoverAssetsResponse
+	9,  // 14: looprpc.AssetReservationService.QuoteAssetReservation:output_type -> looprpc.AssetReservation
+	9,  // 15: looprpc.AssetReservationService.GetAssetReservation:output_type -> looprpc.AssetReservation
+	11, // 16: looprpc.AssetReservationService.ListAssetReservations:output_type -> looprpc.ListAssetReservationsResponse
+	12, // 17: looprpc.AssetReservationService.GetAssetReservationProof:output_type -> looprpc.AssetReservationProof
+	9,  // 18: looprpc.AssetReservationService.CancelAssetReservation:output_type -> looprpc.AssetReservation
+	13, // [13:19] is the sub-list for method output_type
+	7,  // [7:13] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_asset_reservation_proto_init() }
@@ -1214,7 +1372,7 @@ func file_asset_reservation_proto_init() {
 	if File_asset_reservation_proto != nil {
 		return
 	}
-	file_asset_reservation_proto_msgTypes[1].OneofWrappers = []any{
+	file_asset_reservation_proto_msgTypes[4].OneofWrappers = []any{
 		(*AssetReservationSelector_ReservationId)(nil),
 		(*AssetReservationSelector_Outpoint)(nil),
 	}
@@ -1224,7 +1382,7 @@ func file_asset_reservation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_asset_reservation_proto_rawDesc), len(file_asset_reservation_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

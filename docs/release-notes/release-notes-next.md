@@ -4,6 +4,9 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 
 #### New Features
 
+* Use `loop asset reservation discoverassets` to list the server's
+  reservation assets before requesting a quote.
+
 * Autoloop can wait for more than one confirmation of a Loop Out HTLC before
   it reveals the preimage, like `loop out --htlc_confs` for manual swaps. Set
   it with `loop setparams --loopout_htlc_confs` or the

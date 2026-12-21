@@ -3353,6 +3353,33 @@ type assetReservationRPCManager struct {
 	skipProbe     bool
 }
 
+func (m *assetReservationRPCManager) DiscoverAssets(context.Context) (
+	[]*looprpc.ClientReservationAsset, error) {
+
+	return []*looprpc.ClientReservationAsset{{
+		Name: "test", AssetId: m.record.AssetID[:],
+	}}, nil
+}
+
+func TestDiscoverReservationAssets(t *testing.T) {
+	s := &swapClientServer{}
+	req := &looprpc.DiscoverClientAssetsRequest{}
+	_, err := s.DiscoverAssets(t.Context(), req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+
+	m := &assetReservationRPCManager{
+		record: &assetreservation.Reservation{
+			Terms: assetreservation.Terms{AssetID: [32]byte{1}},
+		},
+	}
+	s.assetReservationManager = m
+	res, err := s.DiscoverAssets(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, res.Assets, 1)
+	require.Equal(t, m.record.AssetID[:], res.Assets[0].AssetId)
+	require.Zero(t, m.buys)
+}
+
 func (m *assetReservationRPCManager) NewPurchase(_ context.Context,
 	_ assetreservation.ID, _ assetreservation.AssetSelector, _ uint64, skipProbe bool) (
 	*assetreservation.Reservation, error) {

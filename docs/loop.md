@@ -52,6 +52,22 @@ The following flags are supported:
 |-----------------|-------------|------|:-------------:|
 | `--help` (`-h`) | show help   | bool |    `false`    |
 
+### `asset reservation discoverassets` subcommand
+
+list assets offered for reservation.
+
+Usage:
+
+```bash
+$ loop [GLOBAL FLAGS] asset reservation discoverassets [COMMAND FLAGS] [ARGUMENTS...]
+```
+
+The following flags are supported:
+
+| Name            | Description | Type | Default value |
+|-----------------|-------------|------|:-------------:|
+| `--help` (`-h`) | show help   | bool |    `false`    |
+
 ### `asset reservation buy` subcommand
 
 quote, approve, and buy a reservation.

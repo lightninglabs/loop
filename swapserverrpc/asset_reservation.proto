@@ -8,6 +8,10 @@ option go_package = "github.com/lightninglabs/loop/swapserverrpc";
 // swaps. Every call requires authentication. Paying the prepay starts funding;
 // no client message can establish payment, publication, or proof validity.
 service AssetReservationService {
+    // DiscoverAssets lists server offers without requesting a quote or
+    // creating a purchase. Availability is checked again at quote time.
+    rpc DiscoverAssets (DiscoverAssetsRequest) returns (DiscoverAssetsResponse);
+
     // QuoteAssetReservation creates one purchase and its two invoices. Retry
     // with the same ID, asset, amount, and key after an uncertain response.
     // A response may still be preparing its quote; poll GetAssetReservation.
@@ -36,6 +40,23 @@ service AssetReservationService {
     // an already-paid purchase continues delivery instead of being refunded.
     rpc CancelAssetReservation (CancelAssetReservationRequest)
         returns (AssetReservation);
+}
+
+message DiscoverAssetsRequest {
+}
+
+message DiscoverAssetsResponse {
+    repeated ReservationAsset assets = 1;
+}
+
+// Each offer has one selector. Verify the identifier independently before
+// buying. The display name alone cannot authenticate an asset.
+message ReservationAsset {
+    string name = 1;
+    // Exact 32-byte issuance ID, absent for a group offer.
+    bytes asset_id = 2;
+    // Compressed 33-byte tweaked group key, absent for an exact offer.
+    bytes group_key = 3;
 }
 
 message QuoteAssetReservationRequest {

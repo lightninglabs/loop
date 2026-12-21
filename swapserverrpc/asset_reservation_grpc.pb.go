@@ -18,6 +18,9 @@ const _ = grpc.SupportPackageIsVersion7
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AssetReservationServiceClient interface {
+	// DiscoverAssets lists server offers without requesting a quote or
+	// creating a purchase. Availability is checked again at quote time.
+	DiscoverAssets(ctx context.Context, in *DiscoverAssetsRequest, opts ...grpc.CallOption) (*DiscoverAssetsResponse, error)
 	// QuoteAssetReservation creates one purchase and its two invoices. Retry
 	// with the same ID, asset, amount, and key after an uncertain response.
 	// A response may still be preparing its quote; poll GetAssetReservation.
@@ -45,6 +48,15 @@ type assetReservationServiceClient struct {
 
 func NewAssetReservationServiceClient(cc grpc.ClientConnInterface) AssetReservationServiceClient {
 	return &assetReservationServiceClient{cc}
+}
+
+func (c *assetReservationServiceClient) DiscoverAssets(ctx context.Context, in *DiscoverAssetsRequest, opts ...grpc.CallOption) (*DiscoverAssetsResponse, error) {
+	out := new(DiscoverAssetsResponse)
+	err := c.cc.Invoke(ctx, "/looprpc.AssetReservationService/DiscoverAssets", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *assetReservationServiceClient) QuoteAssetReservation(ctx context.Context, in *QuoteAssetReservationRequest, opts ...grpc.CallOption) (*AssetReservation, error) {
@@ -96,6 +108,9 @@ func (c *assetReservationServiceClient) CancelAssetReservation(ctx context.Conte
 // All implementations must embed UnimplementedAssetReservationServiceServer
 // for forward compatibility
 type AssetReservationServiceServer interface {
+	// DiscoverAssets lists server offers without requesting a quote or
+	// creating a purchase. Availability is checked again at quote time.
+	DiscoverAssets(context.Context, *DiscoverAssetsRequest) (*DiscoverAssetsResponse, error)
 	// QuoteAssetReservation creates one purchase and its two invoices. Retry
 	// with the same ID, asset, amount, and key after an uncertain response.
 	// A response may still be preparing its quote; poll GetAssetReservation.
@@ -122,6 +137,9 @@ type AssetReservationServiceServer interface {
 type UnimplementedAssetReservationServiceServer struct {
 }
 
+func (UnimplementedAssetReservationServiceServer) DiscoverAssets(context.Context, *DiscoverAssetsRequest) (*DiscoverAssetsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DiscoverAssets not implemented")
+}
 func (UnimplementedAssetReservationServiceServer) QuoteAssetReservation(context.Context, *QuoteAssetReservationRequest) (*AssetReservation, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QuoteAssetReservation not implemented")
 }
@@ -149,6 +167,24 @@ type UnsafeAssetReservationServiceServer interface {
 
 func RegisterAssetReservationServiceServer(s grpc.ServiceRegistrar, srv AssetReservationServiceServer) {
 	s.RegisterService(&AssetReservationService_ServiceDesc, srv)
+}
+
+func _AssetReservationService_DiscoverAssets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiscoverAssetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AssetReservationServiceServer).DiscoverAssets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/looprpc.AssetReservationService/DiscoverAssets",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AssetReservationServiceServer).DiscoverAssets(ctx, req.(*DiscoverAssetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _AssetReservationService_QuoteAssetReservation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -248,6 +284,10 @@ var AssetReservationService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "looprpc.AssetReservationService",
 	HandlerType: (*AssetReservationServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "DiscoverAssets",
+			Handler:    _AssetReservationService_DiscoverAssets_Handler,
+		},
 		{
 			MethodName: "QuoteAssetReservation",
 			Handler:    _AssetReservationService_QuoteAssetReservation_Handler,

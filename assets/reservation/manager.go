@@ -11,6 +11,7 @@ import (
 
 	"github.com/lightninglabs/loop/fsm"
 	"github.com/lightninglabs/loop/looprpc"
+	"github.com/lightninglabs/loop/swapserverrpc"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -56,6 +57,41 @@ type Manager struct {
 	ready    chan struct{}
 	done     chan struct{}
 	started  atomic.Bool
+}
+
+// DiscoverAssets queries the server without starting a purchase worker.
+func (m *Manager) DiscoverAssets(ctx context.Context) (
+	[]*looprpc.ClientReservationAsset, error) {
+
+	ctx, cancel := context.WithTimeout(ctx, m.cfg.CallTimeout)
+	defer cancel()
+
+	res, err := m.cfg.FSM.Server.DiscoverAssets(
+		ctx, &swapserverrpc.DiscoverAssetsRequest{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil {
+		return nil, errors.New("missing discovery response")
+	}
+	var offers []*looprpc.ClientReservationAsset
+	for _, item := range res.Assets {
+		if item.GetName() == "" {
+			return nil, errors.New("missing reservation asset name")
+		}
+		selector, err := ParseAssetSelector(
+			item.GetAssetId(), item.GetGroupKey(),
+		)
+		if err != nil {
+			return nil, err
+		}
+		id, group := selector.Bytes()
+		offers = append(offers, &looprpc.ClientReservationAsset{
+			Name: item.Name, AssetId: id, GroupKey: group,
+		})
+	}
+	return offers, nil
 }
 
 // NewManager validates the services and limits and prepares the request queues.

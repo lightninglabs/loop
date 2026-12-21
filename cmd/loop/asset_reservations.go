@@ -32,6 +32,11 @@ var assetCommand = &cli.Command{
 		Usage: "buy and inspect asset reservations",
 		Commands: []*cli.Command{
 			{
+				Name:   "discoverassets",
+				Usage:  "list assets offered for reservation",
+				Action: discoverReservationAssets,
+			},
+			{
 				Name:  "buy",
 				Usage: "quote, approve, and buy a reservation",
 				Flags: []cli.Flag{
@@ -436,6 +441,28 @@ func waitAssetReservation(ctx context.Context,
 			return nil, err
 		}
 	}
+}
+
+// discoverReservationAssets prints the server's current offers.
+func discoverReservationAssets(ctx context.Context, cmd *cli.Command) error {
+	if cmd.NArg() != 0 {
+		return errors.New("discoverassets takes no arguments")
+	}
+	_, conn, closeConn, err := getClientWithConn(cmd)
+	if err != nil {
+		return err
+	}
+	defer closeConn()
+
+	client := looprpc.NewAssetReservationsClient(conn)
+	offers, err := client.DiscoverAssets(
+		ctx, &looprpc.DiscoverClientAssetsRequest{},
+	)
+	if err != nil {
+		return err
+	}
+	printRespJSON(offers)
+	return nil
 }
 
 func listAssetReservations(ctx context.Context, cmd *cli.Command) error {

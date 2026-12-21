@@ -96,8 +96,10 @@ func TestAssetReservationListStates(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			list := assetCommand.Commands[0].Commands[1]
-			require.Equal(t, "list", list.Name)
+			reservations := assetCommand.Command("reservation")
+			require.NotNil(t, reservations)
+			list := reservations.Command("list")
+			require.NotNil(t, list)
 			flags, groups := cloneFlagsWithGroups(
 				list.Flags, list.MutuallyExclusiveFlags,
 			)

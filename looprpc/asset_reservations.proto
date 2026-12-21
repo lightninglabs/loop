@@ -8,12 +8,34 @@ option go_package = "github.com/lightninglabs/loop/looprpc";
 // not pay. Approve saves payment choices and consent before payment begins.
 // Unapproved quotes expire automatically; cancellation is internal recovery.
 service AssetReservations {
+    // DiscoverAssets lists server offers without requesting a quote or
+    // creating a purchase. Availability is checked again at quote time.
+    rpc DiscoverAssets (DiscoverClientAssetsRequest)
+        returns (DiscoverClientAssetsResponse);
+
     rpc Buy (BuyAssetReservationRequest) returns (ClientAssetReservation);
     rpc Get (ClientAssetReservationSelector) returns (ClientAssetReservation);
     rpc List (ListClientAssetReservationsRequest)
         returns (ListClientAssetReservationsResponse);
     rpc Approve (ApproveAssetReservationRequest)
         returns (ClientAssetReservation);
+}
+
+message DiscoverClientAssetsRequest {
+}
+
+message DiscoverClientAssetsResponse {
+    repeated ClientReservationAsset assets = 1;
+}
+
+// Each offer has one selector. Verify the identifier independently before
+// buying. The display name alone cannot authenticate an asset.
+message ClientReservationAsset {
+    string name = 1;
+    // Exact 32-byte issuance ID, absent for a group offer.
+    bytes asset_id = 2;
+    // Compressed 33-byte tweaked group key, absent for an exact offer.
+    bytes group_key = 3;
 }
 
 message BuyAssetReservationRequest {

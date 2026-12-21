@@ -29,6 +29,22 @@ The wire contract lives in `swapserverrpc/asset_reservation.proto`. It is
 separate from Bitcoin Instant Out reservations. These definitions do not
 enable a service; handlers and authentication wiring remain separate.
 
+## Discover assets
+
+Run `loop asset reservation discoverassets` to ask the server for its
+current offers. This single read-only `DiscoverAssets` call works before
+syncing an issuance. It creates no purchase or invoice. Each row has a
+display name and exactly one selector. Check the identifier against a
+trusted issuer before using it. For example, choose one of these forms.
+
+```shell
+loop asset reservation buy --asset_id="$ASSET_ID" --amt=10000
+loop asset reservation buy --group_key="$GROUP_KEY" --amt=10000
+```
+
+Discovery does not sync issuance proofs or guarantee availability.
+The quote checks the amount and supplies the price.
+
 ## Purchase and recovery
 
 The client saves a random request ID, requested asset and amount, and its key
