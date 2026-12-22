@@ -160,6 +160,14 @@ type staticAddressDepositManager interface {
 	GetAllDeposits(context.Context) ([]*deposit.Deposit, error)
 }
 
+// errHtlcScreeningUnsupported is returned for loop out requests and quotes
+// that ask for htlc screening, which this client does not support yet. Running
+// such a swap without screening would reveal the preimage for an htlc that
+// was never screened.
+var errHtlcScreeningUnsupported = status.Error(
+	codes.Unimplemented, "htlc screening is not supported yet",
+)
+
 // LoopOut initiates a loop out swap with the given parameters. The call returns
 // after the swap has been set up with the swap server. From that point onwards,
 // progress can be tracked via the LoopOutStatus stream that is returned from
@@ -167,6 +175,10 @@ type staticAddressDepositManager interface {
 func (s *swapClientServer) LoopOut(ctx context.Context,
 	in *looprpc.LoopOutRequest) (
 	*looprpc.SwapResponse, error) {
+
+	if in.HtlcScreening {
+		return nil, errHtlcScreeningUnsupported
+	}
 
 	infof("Loop out request received")
 
@@ -1000,6 +1012,10 @@ func (s *swapClientServer) LoopOutTerms(ctx context.Context,
 // parameters.
 func (s *swapClientServer) LoopOutQuote(ctx context.Context,
 	req *looprpc.QuoteRequest) (*looprpc.OutQuoteResponse, error) {
+
+	if req.HtlcScreening {
+		return nil, errHtlcScreeningUnsupported
+	}
 
 	confTarget, err := validateConfTarget(
 		req.ConfTarget, loop.DefaultSweepConfTarget,

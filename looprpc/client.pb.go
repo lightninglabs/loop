@@ -1236,7 +1236,14 @@ type LoopOutRequest struct {
 	//
 	//The optional RFQ information to use for the swap. If set, the swap will
 	//use the provided RFQs to pay for the swap invoice.
-	AssetRfqInfo  *AssetRfqInfo `protobuf:"bytes,21,opt,name=asset_rfq_info,json=assetRfqInfo,proto3" json:"asset_rfq_info,omitempty"`
+	AssetRfqInfo *AssetRfqInfo `protobuf:"bytes,21,opt,name=asset_rfq_info,json=assetRfqInfo,proto3" json:"asset_rfq_info,omitempty"`
+	//
+	//If set, the client screens the htlc before it reveals the preimage, using
+	//the ScreenLoopOutHtlcs stream. The request fails with FailedPrecondition if
+	//no screening service is connected. A rejected htlc is never claimed and
+	//the prepay is forfeited. Swaps with htlc screening may have a higher swap
+	//fee.
+	HtlcScreening bool `protobuf:"varint,22,opt,name=htlc_screening,json=htlcScreening,proto3" json:"htlc_screening,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1417,6 +1424,13 @@ func (x *LoopOutRequest) GetAssetRfqInfo() *AssetRfqInfo {
 		return x.AssetRfqInfo
 	}
 	return nil
+}
+
+func (x *LoopOutRequest) GetHtlcScreening() bool {
+	if x != nil {
+		return x.HtlcScreening
+	}
+	return false
 }
 
 type LoopInRequest struct {
@@ -2187,6 +2201,212 @@ func (x *ListSwapsResponse) GetNextStartTime() int64 {
 	return 0
 }
 
+type HtlcScreeningRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The swap hash of the loop out swap.
+	SwapHash []byte `protobuf:"bytes,1,opt,name=swap_hash,json=swapHash,proto3" json:"swap_hash,omitempty"`
+	// The txid of the confirmed htlc funding transaction, in the byte order
+	// of its serialization (not the reversed display order).
+	HtlcTxid []byte `protobuf:"bytes,2,opt,name=htlc_txid,json=htlcTxid,proto3" json:"htlc_txid,omitempty"`
+	// The index of the htlc output in the funding transaction.
+	HtlcOutputIndex uint32 `protobuf:"varint,3,opt,name=htlc_output_index,json=htlcOutputIndex,proto3" json:"htlc_output_index,omitempty"`
+	// The htlc address.
+	HtlcAddress string `protobuf:"bytes,4,opt,name=htlc_address,json=htlcAddress,proto3" json:"htlc_address,omitempty"`
+	// The htlc amount in satoshis.
+	Amt int64 `protobuf:"varint,5,opt,name=amt,proto3" json:"amt,omitempty"`
+	// The serialized funding transaction.
+	RawTx []byte `protobuf:"bytes,6,opt,name=raw_tx,json=rawTx,proto3" json:"raw_tx,omitempty"`
+	// The height at which the funding transaction confirmed.
+	ConfHeight int32 `protobuf:"varint,7,opt,name=conf_height,json=confHeight,proto3" json:"conf_height,omitempty"`
+	// The unix time in seconds by which a response is needed. Without a
+	// response by then, the client rejects the htlc. The client sets it well
+	// before htlc_expiry_height, so that it can still claim the htlc safely
+	// after an accept.
+	Deadline int64 `protobuf:"varint,8,opt,name=deadline,proto3" json:"deadline,omitempty"`
+	// The block height at which the htlc times out and the server can take
+	// it back.
+	HtlcExpiryHeight int32 `protobuf:"varint,9,opt,name=htlc_expiry_height,json=htlcExpiryHeight,proto3" json:"htlc_expiry_height,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *HtlcScreeningRequest) Reset() {
+	*x = HtlcScreeningRequest{}
+	mi := &file_client_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HtlcScreeningRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HtlcScreeningRequest) ProtoMessage() {}
+
+func (x *HtlcScreeningRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HtlcScreeningRequest.ProtoReflect.Descriptor instead.
+func (*HtlcScreeningRequest) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *HtlcScreeningRequest) GetSwapHash() []byte {
+	if x != nil {
+		return x.SwapHash
+	}
+	return nil
+}
+
+func (x *HtlcScreeningRequest) GetHtlcTxid() []byte {
+	if x != nil {
+		return x.HtlcTxid
+	}
+	return nil
+}
+
+func (x *HtlcScreeningRequest) GetHtlcOutputIndex() uint32 {
+	if x != nil {
+		return x.HtlcOutputIndex
+	}
+	return 0
+}
+
+func (x *HtlcScreeningRequest) GetHtlcAddress() string {
+	if x != nil {
+		return x.HtlcAddress
+	}
+	return ""
+}
+
+func (x *HtlcScreeningRequest) GetAmt() int64 {
+	if x != nil {
+		return x.Amt
+	}
+	return 0
+}
+
+func (x *HtlcScreeningRequest) GetRawTx() []byte {
+	if x != nil {
+		return x.RawTx
+	}
+	return nil
+}
+
+func (x *HtlcScreeningRequest) GetConfHeight() int32 {
+	if x != nil {
+		return x.ConfHeight
+	}
+	return 0
+}
+
+func (x *HtlcScreeningRequest) GetDeadline() int64 {
+	if x != nil {
+		return x.Deadline
+	}
+	return 0
+}
+
+func (x *HtlcScreeningRequest) GetHtlcExpiryHeight() int32 {
+	if x != nil {
+		return x.HtlcExpiryHeight
+	}
+	return 0
+}
+
+type HtlcScreeningResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The swap hash of the request that this responds to.
+	SwapHash []byte `protobuf:"bytes,1,opt,name=swap_hash,json=swapHash,proto3" json:"swap_hash,omitempty"`
+	// Whether to accept the htlc. If false, the client rejects the htlc and
+	// never reveals the preimage.
+	Accept bool `protobuf:"varint,2,opt,name=accept,proto3" json:"accept,omitempty"`
+	// An optional reason, logged by the client. It is truncated to 256
+	// bytes and logged quoted.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The htlc_txid of the request that this responds to. A response whose
+	// outpoint does not match a pending request is ignored.
+	HtlcTxid []byte `protobuf:"bytes,4,opt,name=htlc_txid,json=htlcTxid,proto3" json:"htlc_txid,omitempty"`
+	// The htlc_output_index of the request that this responds to.
+	HtlcOutputIndex uint32 `protobuf:"varint,5,opt,name=htlc_output_index,json=htlcOutputIndex,proto3" json:"htlc_output_index,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *HtlcScreeningResponse) Reset() {
+	*x = HtlcScreeningResponse{}
+	mi := &file_client_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HtlcScreeningResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HtlcScreeningResponse) ProtoMessage() {}
+
+func (x *HtlcScreeningResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_client_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HtlcScreeningResponse.ProtoReflect.Descriptor instead.
+func (*HtlcScreeningResponse) Descriptor() ([]byte, []int) {
+	return file_client_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *HtlcScreeningResponse) GetSwapHash() []byte {
+	if x != nil {
+		return x.SwapHash
+	}
+	return nil
+}
+
+func (x *HtlcScreeningResponse) GetAccept() bool {
+	if x != nil {
+		return x.Accept
+	}
+	return false
+}
+
+func (x *HtlcScreeningResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *HtlcScreeningResponse) GetHtlcTxid() []byte {
+	if x != nil {
+		return x.HtlcTxid
+	}
+	return nil
+}
+
+func (x *HtlcScreeningResponse) GetHtlcOutputIndex() uint32 {
+	if x != nil {
+		return x.HtlcOutputIndex
+	}
+	return 0
+}
+
 // SweepHtlcRequest instructs loopd to sweep a swap HTLC.
 type SweepHtlcRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2217,7 +2437,7 @@ type SweepHtlcRequest struct {
 
 func (x *SweepHtlcRequest) Reset() {
 	*x = SweepHtlcRequest{}
-	mi := &file_client_proto_msgTypes[12]
+	mi := &file_client_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2229,7 +2449,7 @@ func (x *SweepHtlcRequest) String() string {
 func (*SweepHtlcRequest) ProtoMessage() {}
 
 func (x *SweepHtlcRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[12]
+	mi := &file_client_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2242,7 +2462,7 @@ func (x *SweepHtlcRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SweepHtlcRequest.ProtoReflect.Descriptor instead.
 func (*SweepHtlcRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{12}
+	return file_client_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SweepHtlcRequest) GetDestAddress() string {
@@ -2322,7 +2542,7 @@ type SweepHtlcResponse struct {
 
 func (x *SweepHtlcResponse) Reset() {
 	*x = SweepHtlcResponse{}
-	mi := &file_client_proto_msgTypes[13]
+	mi := &file_client_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2334,7 +2554,7 @@ func (x *SweepHtlcResponse) String() string {
 func (*SweepHtlcResponse) ProtoMessage() {}
 
 func (x *SweepHtlcResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[13]
+	mi := &file_client_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2347,7 +2567,7 @@ func (x *SweepHtlcResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SweepHtlcResponse.ProtoReflect.Descriptor instead.
 func (*SweepHtlcResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{13}
+	return file_client_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SweepHtlcResponse) GetSweepTx() []byte {
@@ -2430,7 +2650,7 @@ type PublishNotRequested struct {
 
 func (x *PublishNotRequested) Reset() {
 	*x = PublishNotRequested{}
-	mi := &file_client_proto_msgTypes[14]
+	mi := &file_client_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2442,7 +2662,7 @@ func (x *PublishNotRequested) String() string {
 func (*PublishNotRequested) ProtoMessage() {}
 
 func (x *PublishNotRequested) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[14]
+	mi := &file_client_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2455,7 +2675,7 @@ func (x *PublishNotRequested) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishNotRequested.ProtoReflect.Descriptor instead.
 func (*PublishNotRequested) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{14}
+	return file_client_proto_rawDescGZIP(), []int{16}
 }
 
 // PublishSucceeded is returned by SweepHtlc if publishing was requested in
@@ -2468,7 +2688,7 @@ type PublishSucceeded struct {
 
 func (x *PublishSucceeded) Reset() {
 	*x = PublishSucceeded{}
-	mi := &file_client_proto_msgTypes[15]
+	mi := &file_client_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2480,7 +2700,7 @@ func (x *PublishSucceeded) String() string {
 func (*PublishSucceeded) ProtoMessage() {}
 
 func (x *PublishSucceeded) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[15]
+	mi := &file_client_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2493,7 +2713,7 @@ func (x *PublishSucceeded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishSucceeded.ProtoReflect.Descriptor instead.
 func (*PublishSucceeded) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{15}
+	return file_client_proto_rawDescGZIP(), []int{17}
 }
 
 // PublishFailed is returned by SweepHtlc if publishing was requested in
@@ -2507,7 +2727,7 @@ type PublishFailed struct {
 
 func (x *PublishFailed) Reset() {
 	*x = PublishFailed{}
-	mi := &file_client_proto_msgTypes[16]
+	mi := &file_client_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2519,7 +2739,7 @@ func (x *PublishFailed) String() string {
 func (*PublishFailed) ProtoMessage() {}
 
 func (x *PublishFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[16]
+	mi := &file_client_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2532,7 +2752,7 @@ func (x *PublishFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishFailed.ProtoReflect.Descriptor instead.
 func (*PublishFailed) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{16}
+	return file_client_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PublishFailed) GetError() string {
@@ -2554,7 +2774,7 @@ type SwapInfoRequest struct {
 
 func (x *SwapInfoRequest) Reset() {
 	*x = SwapInfoRequest{}
-	mi := &file_client_proto_msgTypes[17]
+	mi := &file_client_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2566,7 +2786,7 @@ func (x *SwapInfoRequest) String() string {
 func (*SwapInfoRequest) ProtoMessage() {}
 
 func (x *SwapInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[17]
+	mi := &file_client_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2579,7 +2799,7 @@ func (x *SwapInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwapInfoRequest.ProtoReflect.Descriptor instead.
 func (*SwapInfoRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{17}
+	return file_client_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SwapInfoRequest) GetId() []byte {
@@ -2597,7 +2817,7 @@ type TermsRequest struct {
 
 func (x *TermsRequest) Reset() {
 	*x = TermsRequest{}
-	mi := &file_client_proto_msgTypes[18]
+	mi := &file_client_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2609,7 +2829,7 @@ func (x *TermsRequest) String() string {
 func (*TermsRequest) ProtoMessage() {}
 
 func (x *TermsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[18]
+	mi := &file_client_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2622,7 +2842,7 @@ func (x *TermsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TermsRequest.ProtoReflect.Descriptor instead.
 func (*TermsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{18}
+	return file_client_proto_rawDescGZIP(), []int{20}
 }
 
 type InTermsResponse struct {
@@ -2639,7 +2859,7 @@ type InTermsResponse struct {
 
 func (x *InTermsResponse) Reset() {
 	*x = InTermsResponse{}
-	mi := &file_client_proto_msgTypes[19]
+	mi := &file_client_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2651,7 +2871,7 @@ func (x *InTermsResponse) String() string {
 func (*InTermsResponse) ProtoMessage() {}
 
 func (x *InTermsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[19]
+	mi := &file_client_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2664,7 +2884,7 @@ func (x *InTermsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InTermsResponse.ProtoReflect.Descriptor instead.
 func (*InTermsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{19}
+	return file_client_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *InTermsResponse) GetMinSwapAmount() int64 {
@@ -2699,7 +2919,7 @@ type OutTermsResponse struct {
 
 func (x *OutTermsResponse) Reset() {
 	*x = OutTermsResponse{}
-	mi := &file_client_proto_msgTypes[20]
+	mi := &file_client_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2711,7 +2931,7 @@ func (x *OutTermsResponse) String() string {
 func (*OutTermsResponse) ProtoMessage() {}
 
 func (x *OutTermsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[20]
+	mi := &file_client_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2724,7 +2944,7 @@ func (x *OutTermsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutTermsResponse.ProtoReflect.Descriptor instead.
 func (*OutTermsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{20}
+	return file_client_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *OutTermsResponse) GetMinSwapAmount() int64 {
@@ -2813,14 +3033,18 @@ type QuoteRequest struct {
 	//If set to true the server will immediately publish the swap in exchange for
 	//a higher fee. This can be useful if the client expects change from a swap.
 	//Note that this feature is only available for static address loop in swaps.
-	Fast          bool `protobuf:"varint,11,opt,name=fast,proto3" json:"fast,omitempty"`
+	Fast bool `protobuf:"varint,11,opt,name=fast,proto3" json:"fast,omitempty"`
+	//
+	//Quote a loop out swap with htlc screening. This option only pertains to
+	//loop out swaps.
+	HtlcScreening bool `protobuf:"varint,12,opt,name=htlc_screening,json=htlcScreening,proto3" json:"htlc_screening,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QuoteRequest) Reset() {
 	*x = QuoteRequest{}
-	mi := &file_client_proto_msgTypes[21]
+	mi := &file_client_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2832,7 +3056,7 @@ func (x *QuoteRequest) String() string {
 func (*QuoteRequest) ProtoMessage() {}
 
 func (x *QuoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[21]
+	mi := &file_client_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2845,7 +3069,7 @@ func (x *QuoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuoteRequest.ProtoReflect.Descriptor instead.
 func (*QuoteRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{21}
+	return file_client_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *QuoteRequest) GetAmt() int64 {
@@ -2925,6 +3149,13 @@ func (x *QuoteRequest) GetFast() bool {
 	return false
 }
 
+func (x *QuoteRequest) GetHtlcScreening() bool {
+	if x != nil {
+		return x.HtlcScreening
+	}
+	return false
+}
+
 type InQuoteResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	//
@@ -2955,7 +3186,7 @@ type InQuoteResponse struct {
 
 func (x *InQuoteResponse) Reset() {
 	*x = InQuoteResponse{}
-	mi := &file_client_proto_msgTypes[22]
+	mi := &file_client_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +3198,7 @@ func (x *InQuoteResponse) String() string {
 func (*InQuoteResponse) ProtoMessage() {}
 
 func (x *InQuoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[22]
+	mi := &file_client_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2980,7 +3211,7 @@ func (x *InQuoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InQuoteResponse.ProtoReflect.Descriptor instead.
 func (*InQuoteResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{22}
+	return file_client_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *InQuoteResponse) GetSwapFeeSat() int64 {
@@ -3050,7 +3281,7 @@ type OutQuoteResponse struct {
 
 func (x *OutQuoteResponse) Reset() {
 	*x = OutQuoteResponse{}
-	mi := &file_client_proto_msgTypes[23]
+	mi := &file_client_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3062,7 +3293,7 @@ func (x *OutQuoteResponse) String() string {
 func (*OutQuoteResponse) ProtoMessage() {}
 
 func (x *OutQuoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[23]
+	mi := &file_client_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3075,7 +3306,7 @@ func (x *OutQuoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutQuoteResponse.ProtoReflect.Descriptor instead.
 func (*OutQuoteResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{23}
+	return file_client_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OutQuoteResponse) GetSwapFeeSat() int64 {
@@ -3144,7 +3375,7 @@ type ProbeRequest struct {
 
 func (x *ProbeRequest) Reset() {
 	*x = ProbeRequest{}
-	mi := &file_client_proto_msgTypes[24]
+	mi := &file_client_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3156,7 +3387,7 @@ func (x *ProbeRequest) String() string {
 func (*ProbeRequest) ProtoMessage() {}
 
 func (x *ProbeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[24]
+	mi := &file_client_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3169,7 +3400,7 @@ func (x *ProbeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeRequest.ProtoReflect.Descriptor instead.
 func (*ProbeRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{24}
+	return file_client_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ProbeRequest) GetAmt() int64 {
@@ -3201,7 +3432,7 @@ type ProbeResponse struct {
 
 func (x *ProbeResponse) Reset() {
 	*x = ProbeResponse{}
-	mi := &file_client_proto_msgTypes[25]
+	mi := &file_client_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3213,7 +3444,7 @@ func (x *ProbeResponse) String() string {
 func (*ProbeResponse) ProtoMessage() {}
 
 func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[25]
+	mi := &file_client_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3226,7 +3457,7 @@ func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeResponse.ProtoReflect.Descriptor instead.
 func (*ProbeResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{25}
+	return file_client_proto_rawDescGZIP(), []int{27}
 }
 
 type TokensRequest struct {
@@ -3237,7 +3468,7 @@ type TokensRequest struct {
 
 func (x *TokensRequest) Reset() {
 	*x = TokensRequest{}
-	mi := &file_client_proto_msgTypes[26]
+	mi := &file_client_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3249,7 +3480,7 @@ func (x *TokensRequest) String() string {
 func (*TokensRequest) ProtoMessage() {}
 
 func (x *TokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[26]
+	mi := &file_client_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3262,7 +3493,7 @@ func (x *TokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokensRequest.ProtoReflect.Descriptor instead.
 func (*TokensRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{26}
+	return file_client_proto_rawDescGZIP(), []int{28}
 }
 
 type TokensResponse struct {
@@ -3276,7 +3507,7 @@ type TokensResponse struct {
 
 func (x *TokensResponse) Reset() {
 	*x = TokensResponse{}
-	mi := &file_client_proto_msgTypes[27]
+	mi := &file_client_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3288,7 +3519,7 @@ func (x *TokensResponse) String() string {
 func (*TokensResponse) ProtoMessage() {}
 
 func (x *TokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[27]
+	mi := &file_client_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3301,7 +3532,7 @@ func (x *TokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokensResponse.ProtoReflect.Descriptor instead.
 func (*TokensResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{27}
+	return file_client_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *TokensResponse) GetTokens() []*L402Token {
@@ -3319,7 +3550,7 @@ type FetchL402TokenRequest struct {
 
 func (x *FetchL402TokenRequest) Reset() {
 	*x = FetchL402TokenRequest{}
-	mi := &file_client_proto_msgTypes[28]
+	mi := &file_client_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3331,7 +3562,7 @@ func (x *FetchL402TokenRequest) String() string {
 func (*FetchL402TokenRequest) ProtoMessage() {}
 
 func (x *FetchL402TokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[28]
+	mi := &file_client_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3344,7 +3575,7 @@ func (x *FetchL402TokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchL402TokenRequest.ProtoReflect.Descriptor instead.
 func (*FetchL402TokenRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{28}
+	return file_client_proto_rawDescGZIP(), []int{30}
 }
 
 type FetchL402TokenResponse struct {
@@ -3355,7 +3586,7 @@ type FetchL402TokenResponse struct {
 
 func (x *FetchL402TokenResponse) Reset() {
 	*x = FetchL402TokenResponse{}
-	mi := &file_client_proto_msgTypes[29]
+	mi := &file_client_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3367,7 +3598,7 @@ func (x *FetchL402TokenResponse) String() string {
 func (*FetchL402TokenResponse) ProtoMessage() {}
 
 func (x *FetchL402TokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[29]
+	mi := &file_client_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3380,7 +3611,7 @@ func (x *FetchL402TokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchL402TokenResponse.ProtoReflect.Descriptor instead.
 func (*FetchL402TokenResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{29}
+	return file_client_proto_rawDescGZIP(), []int{31}
 }
 
 type L402Token struct {
@@ -3421,7 +3652,7 @@ type L402Token struct {
 
 func (x *L402Token) Reset() {
 	*x = L402Token{}
-	mi := &file_client_proto_msgTypes[30]
+	mi := &file_client_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3433,7 +3664,7 @@ func (x *L402Token) String() string {
 func (*L402Token) ProtoMessage() {}
 
 func (x *L402Token) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[30]
+	mi := &file_client_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3446,7 +3677,7 @@ func (x *L402Token) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use L402Token.ProtoReflect.Descriptor instead.
 func (*L402Token) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{30}
+	return file_client_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *L402Token) GetBaseMacaroon() []byte {
@@ -3535,7 +3766,7 @@ type LoopStats struct {
 
 func (x *LoopStats) Reset() {
 	*x = LoopStats{}
-	mi := &file_client_proto_msgTypes[31]
+	mi := &file_client_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3547,7 +3778,7 @@ func (x *LoopStats) String() string {
 func (*LoopStats) ProtoMessage() {}
 
 func (x *LoopStats) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[31]
+	mi := &file_client_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3560,7 +3791,7 @@ func (x *LoopStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoopStats.ProtoReflect.Descriptor instead.
 func (*LoopStats) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{31}
+	return file_client_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *LoopStats) GetPendingCount() uint64 {
@@ -3606,7 +3837,7 @@ type GetInfoRequest struct {
 
 func (x *GetInfoRequest) Reset() {
 	*x = GetInfoRequest{}
-	mi := &file_client_proto_msgTypes[32]
+	mi := &file_client_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3618,7 +3849,7 @@ func (x *GetInfoRequest) String() string {
 func (*GetInfoRequest) ProtoMessage() {}
 
 func (x *GetInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[32]
+	mi := &file_client_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3631,7 +3862,7 @@ func (x *GetInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInfoRequest.ProtoReflect.Descriptor instead.
 func (*GetInfoRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{32}
+	return file_client_proto_rawDescGZIP(), []int{34}
 }
 
 type GetInfoResponse struct {
@@ -3671,7 +3902,7 @@ type GetInfoResponse struct {
 
 func (x *GetInfoResponse) Reset() {
 	*x = GetInfoResponse{}
-	mi := &file_client_proto_msgTypes[33]
+	mi := &file_client_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3683,7 +3914,7 @@ func (x *GetInfoResponse) String() string {
 func (*GetInfoResponse) ProtoMessage() {}
 
 func (x *GetInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[33]
+	mi := &file_client_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3696,7 +3927,7 @@ func (x *GetInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInfoResponse.ProtoReflect.Descriptor instead.
 func (*GetInfoResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{33}
+	return file_client_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetInfoResponse) GetVersion() string {
@@ -3770,7 +4001,7 @@ type GetLiquidityParamsRequest struct {
 
 func (x *GetLiquidityParamsRequest) Reset() {
 	*x = GetLiquidityParamsRequest{}
-	mi := &file_client_proto_msgTypes[34]
+	mi := &file_client_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3782,7 +4013,7 @@ func (x *GetLiquidityParamsRequest) String() string {
 func (*GetLiquidityParamsRequest) ProtoMessage() {}
 
 func (x *GetLiquidityParamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[34]
+	mi := &file_client_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3795,7 +4026,7 @@ func (x *GetLiquidityParamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLiquidityParamsRequest.ProtoReflect.Descriptor instead.
 func (*GetLiquidityParamsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{34}
+	return file_client_proto_rawDescGZIP(), []int{36}
 }
 
 type LiquidityParameters struct {
@@ -3940,7 +4171,7 @@ type LiquidityParameters struct {
 
 func (x *LiquidityParameters) Reset() {
 	*x = LiquidityParameters{}
-	mi := &file_client_proto_msgTypes[35]
+	mi := &file_client_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3952,7 +4183,7 @@ func (x *LiquidityParameters) String() string {
 func (*LiquidityParameters) ProtoMessage() {}
 
 func (x *LiquidityParameters) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[35]
+	mi := &file_client_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3965,7 +4196,7 @@ func (x *LiquidityParameters) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiquidityParameters.ProtoReflect.Descriptor instead.
 func (*LiquidityParameters) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{35}
+	return file_client_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *LiquidityParameters) GetRules() []*LiquidityRule {
@@ -4191,7 +4422,7 @@ type EasyAssetAutoloopParams struct {
 
 func (x *EasyAssetAutoloopParams) Reset() {
 	*x = EasyAssetAutoloopParams{}
-	mi := &file_client_proto_msgTypes[36]
+	mi := &file_client_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4203,7 +4434,7 @@ func (x *EasyAssetAutoloopParams) String() string {
 func (*EasyAssetAutoloopParams) ProtoMessage() {}
 
 func (x *EasyAssetAutoloopParams) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[36]
+	mi := &file_client_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4216,7 +4447,7 @@ func (x *EasyAssetAutoloopParams) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EasyAssetAutoloopParams.ProtoReflect.Descriptor instead.
 func (*EasyAssetAutoloopParams) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{36}
+	return file_client_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *EasyAssetAutoloopParams) GetEnabled() bool {
@@ -4265,7 +4496,7 @@ type LiquidityRule struct {
 
 func (x *LiquidityRule) Reset() {
 	*x = LiquidityRule{}
-	mi := &file_client_proto_msgTypes[37]
+	mi := &file_client_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4277,7 +4508,7 @@ func (x *LiquidityRule) String() string {
 func (*LiquidityRule) ProtoMessage() {}
 
 func (x *LiquidityRule) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[37]
+	mi := &file_client_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4290,7 +4521,7 @@ func (x *LiquidityRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiquidityRule.ProtoReflect.Descriptor instead.
 func (*LiquidityRule) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{37}
+	return file_client_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *LiquidityRule) GetChannelId() uint64 {
@@ -4349,7 +4580,7 @@ type SetLiquidityParamsRequest struct {
 
 func (x *SetLiquidityParamsRequest) Reset() {
 	*x = SetLiquidityParamsRequest{}
-	mi := &file_client_proto_msgTypes[38]
+	mi := &file_client_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4361,7 +4592,7 @@ func (x *SetLiquidityParamsRequest) String() string {
 func (*SetLiquidityParamsRequest) ProtoMessage() {}
 
 func (x *SetLiquidityParamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[38]
+	mi := &file_client_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4374,7 +4605,7 @@ func (x *SetLiquidityParamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetLiquidityParamsRequest.ProtoReflect.Descriptor instead.
 func (*SetLiquidityParamsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{38}
+	return file_client_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SetLiquidityParamsRequest) GetParameters() *LiquidityParameters {
@@ -4392,7 +4623,7 @@ type SetLiquidityParamsResponse struct {
 
 func (x *SetLiquidityParamsResponse) Reset() {
 	*x = SetLiquidityParamsResponse{}
-	mi := &file_client_proto_msgTypes[39]
+	mi := &file_client_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4404,7 +4635,7 @@ func (x *SetLiquidityParamsResponse) String() string {
 func (*SetLiquidityParamsResponse) ProtoMessage() {}
 
 func (x *SetLiquidityParamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[39]
+	mi := &file_client_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4417,7 +4648,7 @@ func (x *SetLiquidityParamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetLiquidityParamsResponse.ProtoReflect.Descriptor instead.
 func (*SetLiquidityParamsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{39}
+	return file_client_proto_rawDescGZIP(), []int{41}
 }
 
 type SuggestSwapsRequest struct {
@@ -4428,7 +4659,7 @@ type SuggestSwapsRequest struct {
 
 func (x *SuggestSwapsRequest) Reset() {
 	*x = SuggestSwapsRequest{}
-	mi := &file_client_proto_msgTypes[40]
+	mi := &file_client_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4440,7 +4671,7 @@ func (x *SuggestSwapsRequest) String() string {
 func (*SuggestSwapsRequest) ProtoMessage() {}
 
 func (x *SuggestSwapsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[40]
+	mi := &file_client_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4453,7 +4684,7 @@ func (x *SuggestSwapsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SuggestSwapsRequest.ProtoReflect.Descriptor instead.
 func (*SuggestSwapsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{40}
+	return file_client_proto_rawDescGZIP(), []int{42}
 }
 
 type Disqualified struct {
@@ -4473,7 +4704,7 @@ type Disqualified struct {
 
 func (x *Disqualified) Reset() {
 	*x = Disqualified{}
-	mi := &file_client_proto_msgTypes[41]
+	mi := &file_client_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4485,7 +4716,7 @@ func (x *Disqualified) String() string {
 func (*Disqualified) ProtoMessage() {}
 
 func (x *Disqualified) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[41]
+	mi := &file_client_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4498,7 +4729,7 @@ func (x *Disqualified) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disqualified.ProtoReflect.Descriptor instead.
 func (*Disqualified) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{41}
+	return file_client_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Disqualified) GetChannelId() uint64 {
@@ -4550,7 +4781,7 @@ type SuggestSwapsResponse struct {
 
 func (x *SuggestSwapsResponse) Reset() {
 	*x = SuggestSwapsResponse{}
-	mi := &file_client_proto_msgTypes[42]
+	mi := &file_client_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4562,7 +4793,7 @@ func (x *SuggestSwapsResponse) String() string {
 func (*SuggestSwapsResponse) ProtoMessage() {}
 
 func (x *SuggestSwapsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[42]
+	mi := &file_client_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4575,7 +4806,7 @@ func (x *SuggestSwapsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SuggestSwapsResponse.ProtoReflect.Descriptor instead.
 func (*SuggestSwapsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{42}
+	return file_client_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SuggestSwapsResponse) GetLoopOut() []*LoopOutRequest {
@@ -4630,7 +4861,7 @@ type AbandonSwapRequest struct {
 
 func (x *AbandonSwapRequest) Reset() {
 	*x = AbandonSwapRequest{}
-	mi := &file_client_proto_msgTypes[43]
+	mi := &file_client_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4642,7 +4873,7 @@ func (x *AbandonSwapRequest) String() string {
 func (*AbandonSwapRequest) ProtoMessage() {}
 
 func (x *AbandonSwapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[43]
+	mi := &file_client_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4655,7 +4886,7 @@ func (x *AbandonSwapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbandonSwapRequest.ProtoReflect.Descriptor instead.
 func (*AbandonSwapRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{43}
+	return file_client_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *AbandonSwapRequest) GetId() []byte {
@@ -4680,7 +4911,7 @@ type AbandonSwapResponse struct {
 
 func (x *AbandonSwapResponse) Reset() {
 	*x = AbandonSwapResponse{}
-	mi := &file_client_proto_msgTypes[44]
+	mi := &file_client_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4692,7 +4923,7 @@ func (x *AbandonSwapResponse) String() string {
 func (*AbandonSwapResponse) ProtoMessage() {}
 
 func (x *AbandonSwapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[44]
+	mi := &file_client_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4705,7 +4936,7 @@ func (x *AbandonSwapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbandonSwapResponse.ProtoReflect.Descriptor instead.
 func (*AbandonSwapResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{44}
+	return file_client_proto_rawDescGZIP(), []int{46}
 }
 
 type ListReservationsRequest struct {
@@ -4716,7 +4947,7 @@ type ListReservationsRequest struct {
 
 func (x *ListReservationsRequest) Reset() {
 	*x = ListReservationsRequest{}
-	mi := &file_client_proto_msgTypes[45]
+	mi := &file_client_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4728,7 +4959,7 @@ func (x *ListReservationsRequest) String() string {
 func (*ListReservationsRequest) ProtoMessage() {}
 
 func (x *ListReservationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[45]
+	mi := &file_client_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4741,7 +4972,7 @@ func (x *ListReservationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReservationsRequest.ProtoReflect.Descriptor instead.
 func (*ListReservationsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{45}
+	return file_client_proto_rawDescGZIP(), []int{47}
 }
 
 type ListReservationsResponse struct {
@@ -4755,7 +4986,7 @@ type ListReservationsResponse struct {
 
 func (x *ListReservationsResponse) Reset() {
 	*x = ListReservationsResponse{}
-	mi := &file_client_proto_msgTypes[46]
+	mi := &file_client_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4767,7 +4998,7 @@ func (x *ListReservationsResponse) String() string {
 func (*ListReservationsResponse) ProtoMessage() {}
 
 func (x *ListReservationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[46]
+	mi := &file_client_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4780,7 +5011,7 @@ func (x *ListReservationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReservationsResponse.ProtoReflect.Descriptor instead.
 func (*ListReservationsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{46}
+	return file_client_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ListReservationsResponse) GetReservations() []*ClientReservation {
@@ -4816,7 +5047,7 @@ type ClientReservation struct {
 
 func (x *ClientReservation) Reset() {
 	*x = ClientReservation{}
-	mi := &file_client_proto_msgTypes[47]
+	mi := &file_client_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4828,7 +5059,7 @@ func (x *ClientReservation) String() string {
 func (*ClientReservation) ProtoMessage() {}
 
 func (x *ClientReservation) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[47]
+	mi := &file_client_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4841,7 +5072,7 @@ func (x *ClientReservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientReservation.ProtoReflect.Descriptor instead.
 func (*ClientReservation) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{47}
+	return file_client_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ClientReservation) GetReservationId() []byte {
@@ -4910,7 +5141,7 @@ type InstantOutRequest struct {
 
 func (x *InstantOutRequest) Reset() {
 	*x = InstantOutRequest{}
-	mi := &file_client_proto_msgTypes[48]
+	mi := &file_client_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4922,7 +5153,7 @@ func (x *InstantOutRequest) String() string {
 func (*InstantOutRequest) ProtoMessage() {}
 
 func (x *InstantOutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[48]
+	mi := &file_client_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4935,7 +5166,7 @@ func (x *InstantOutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstantOutRequest.ProtoReflect.Descriptor instead.
 func (*InstantOutRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{48}
+	return file_client_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *InstantOutRequest) GetReservationIds() [][]byte {
@@ -5006,7 +5237,7 @@ type InstantOutResponse struct {
 
 func (x *InstantOutResponse) Reset() {
 	*x = InstantOutResponse{}
-	mi := &file_client_proto_msgTypes[49]
+	mi := &file_client_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5018,7 +5249,7 @@ func (x *InstantOutResponse) String() string {
 func (*InstantOutResponse) ProtoMessage() {}
 
 func (x *InstantOutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[49]
+	mi := &file_client_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5031,7 +5262,7 @@ func (x *InstantOutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstantOutResponse.ProtoReflect.Descriptor instead.
 func (*InstantOutResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{49}
+	return file_client_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *InstantOutResponse) GetInstantOutHash() []byte {
@@ -5075,7 +5306,7 @@ type InstantOutQuoteRequest struct {
 
 func (x *InstantOutQuoteRequest) Reset() {
 	*x = InstantOutQuoteRequest{}
-	mi := &file_client_proto_msgTypes[50]
+	mi := &file_client_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5087,7 +5318,7 @@ func (x *InstantOutQuoteRequest) String() string {
 func (*InstantOutQuoteRequest) ProtoMessage() {}
 
 func (x *InstantOutQuoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[50]
+	mi := &file_client_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5100,7 +5331,7 @@ func (x *InstantOutQuoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstantOutQuoteRequest.ProtoReflect.Descriptor instead.
 func (*InstantOutQuoteRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{50}
+	return file_client_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *InstantOutQuoteRequest) GetAmt() uint64 {
@@ -5140,7 +5371,7 @@ type InstantOutQuoteResponse struct {
 
 func (x *InstantOutQuoteResponse) Reset() {
 	*x = InstantOutQuoteResponse{}
-	mi := &file_client_proto_msgTypes[51]
+	mi := &file_client_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5152,7 +5383,7 @@ func (x *InstantOutQuoteResponse) String() string {
 func (*InstantOutQuoteResponse) ProtoMessage() {}
 
 func (x *InstantOutQuoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[51]
+	mi := &file_client_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5165,7 +5396,7 @@ func (x *InstantOutQuoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstantOutQuoteResponse.ProtoReflect.Descriptor instead.
 func (*InstantOutQuoteResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{51}
+	return file_client_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *InstantOutQuoteResponse) GetServiceFeeSat() int64 {
@@ -5190,7 +5421,7 @@ type ListInstantOutsRequest struct {
 
 func (x *ListInstantOutsRequest) Reset() {
 	*x = ListInstantOutsRequest{}
-	mi := &file_client_proto_msgTypes[52]
+	mi := &file_client_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5202,7 +5433,7 @@ func (x *ListInstantOutsRequest) String() string {
 func (*ListInstantOutsRequest) ProtoMessage() {}
 
 func (x *ListInstantOutsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[52]
+	mi := &file_client_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5215,7 +5446,7 @@ func (x *ListInstantOutsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstantOutsRequest.ProtoReflect.Descriptor instead.
 func (*ListInstantOutsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{52}
+	return file_client_proto_rawDescGZIP(), []int{54}
 }
 
 type ListInstantOutsResponse struct {
@@ -5229,7 +5460,7 @@ type ListInstantOutsResponse struct {
 
 func (x *ListInstantOutsResponse) Reset() {
 	*x = ListInstantOutsResponse{}
-	mi := &file_client_proto_msgTypes[53]
+	mi := &file_client_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5241,7 +5472,7 @@ func (x *ListInstantOutsResponse) String() string {
 func (*ListInstantOutsResponse) ProtoMessage() {}
 
 func (x *ListInstantOutsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[53]
+	mi := &file_client_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5254,7 +5485,7 @@ func (x *ListInstantOutsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstantOutsResponse.ProtoReflect.Descriptor instead.
 func (*ListInstantOutsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{53}
+	return file_client_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ListInstantOutsResponse) GetSwaps() []*InstantOut {
@@ -5287,7 +5518,7 @@ type InstantOut struct {
 
 func (x *InstantOut) Reset() {
 	*x = InstantOut{}
-	mi := &file_client_proto_msgTypes[54]
+	mi := &file_client_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5299,7 +5530,7 @@ func (x *InstantOut) String() string {
 func (*InstantOut) ProtoMessage() {}
 
 func (x *InstantOut) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[54]
+	mi := &file_client_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5312,7 +5543,7 @@ func (x *InstantOut) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstantOut.ProtoReflect.Descriptor instead.
 func (*InstantOut) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{54}
+	return file_client_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *InstantOut) GetSwapHash() []byte {
@@ -5364,7 +5595,7 @@ type NewStaticAddressRequest struct {
 
 func (x *NewStaticAddressRequest) Reset() {
 	*x = NewStaticAddressRequest{}
-	mi := &file_client_proto_msgTypes[55]
+	mi := &file_client_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5376,7 +5607,7 @@ func (x *NewStaticAddressRequest) String() string {
 func (*NewStaticAddressRequest) ProtoMessage() {}
 
 func (x *NewStaticAddressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[55]
+	mi := &file_client_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5389,7 +5620,7 @@ func (x *NewStaticAddressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NewStaticAddressRequest.ProtoReflect.Descriptor instead.
 func (*NewStaticAddressRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{55}
+	return file_client_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *NewStaticAddressRequest) GetClientKey() []byte {
@@ -5421,7 +5652,7 @@ type NewStaticAddressResponse struct {
 
 func (x *NewStaticAddressResponse) Reset() {
 	*x = NewStaticAddressResponse{}
-	mi := &file_client_proto_msgTypes[56]
+	mi := &file_client_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5433,7 +5664,7 @@ func (x *NewStaticAddressResponse) String() string {
 func (*NewStaticAddressResponse) ProtoMessage() {}
 
 func (x *NewStaticAddressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[56]
+	mi := &file_client_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5446,7 +5677,7 @@ func (x *NewStaticAddressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NewStaticAddressResponse.ProtoReflect.Descriptor instead.
 func (*NewStaticAddressResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{56}
+	return file_client_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *NewStaticAddressResponse) GetAddress() string {
@@ -5484,7 +5715,7 @@ type UpdateStaticAddressLabelRequest struct {
 
 func (x *UpdateStaticAddressLabelRequest) Reset() {
 	*x = UpdateStaticAddressLabelRequest{}
-	mi := &file_client_proto_msgTypes[57]
+	mi := &file_client_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5496,7 +5727,7 @@ func (x *UpdateStaticAddressLabelRequest) String() string {
 func (*UpdateStaticAddressLabelRequest) ProtoMessage() {}
 
 func (x *UpdateStaticAddressLabelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[57]
+	mi := &file_client_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5509,7 +5740,7 @@ func (x *UpdateStaticAddressLabelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateStaticAddressLabelRequest.ProtoReflect.Descriptor instead.
 func (*UpdateStaticAddressLabelRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{57}
+	return file_client_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *UpdateStaticAddressLabelRequest) GetStaticAddress() string {
@@ -5540,7 +5771,7 @@ type UpdateStaticAddressLabelResponse struct {
 
 func (x *UpdateStaticAddressLabelResponse) Reset() {
 	*x = UpdateStaticAddressLabelResponse{}
-	mi := &file_client_proto_msgTypes[58]
+	mi := &file_client_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5552,7 +5783,7 @@ func (x *UpdateStaticAddressLabelResponse) String() string {
 func (*UpdateStaticAddressLabelResponse) ProtoMessage() {}
 
 func (x *UpdateStaticAddressLabelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[58]
+	mi := &file_client_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5565,7 +5796,7 @@ func (x *UpdateStaticAddressLabelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateStaticAddressLabelResponse.ProtoReflect.Descriptor instead.
 func (*UpdateStaticAddressLabelResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{58}
+	return file_client_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *UpdateStaticAddressLabelResponse) GetStaticAddress() string {
@@ -5597,7 +5828,7 @@ type ListUnspentDepositsRequest struct {
 
 func (x *ListUnspentDepositsRequest) Reset() {
 	*x = ListUnspentDepositsRequest{}
-	mi := &file_client_proto_msgTypes[59]
+	mi := &file_client_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5609,7 +5840,7 @@ func (x *ListUnspentDepositsRequest) String() string {
 func (*ListUnspentDepositsRequest) ProtoMessage() {}
 
 func (x *ListUnspentDepositsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[59]
+	mi := &file_client_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5622,7 +5853,7 @@ func (x *ListUnspentDepositsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUnspentDepositsRequest.ProtoReflect.Descriptor instead.
 func (*ListUnspentDepositsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{59}
+	return file_client_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ListUnspentDepositsRequest) GetMinConfs() int32 {
@@ -5650,7 +5881,7 @@ type ListUnspentDepositsResponse struct {
 
 func (x *ListUnspentDepositsResponse) Reset() {
 	*x = ListUnspentDepositsResponse{}
-	mi := &file_client_proto_msgTypes[60]
+	mi := &file_client_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5662,7 +5893,7 @@ func (x *ListUnspentDepositsResponse) String() string {
 func (*ListUnspentDepositsResponse) ProtoMessage() {}
 
 func (x *ListUnspentDepositsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[60]
+	mi := &file_client_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5675,7 +5906,7 @@ func (x *ListUnspentDepositsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUnspentDepositsResponse.ProtoReflect.Descriptor instead.
 func (*ListUnspentDepositsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{60}
+	return file_client_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ListUnspentDepositsResponse) GetUtxos() []*Utxo {
@@ -5709,7 +5940,7 @@ type Utxo struct {
 
 func (x *Utxo) Reset() {
 	*x = Utxo{}
-	mi := &file_client_proto_msgTypes[61]
+	mi := &file_client_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5721,7 +5952,7 @@ func (x *Utxo) String() string {
 func (*Utxo) ProtoMessage() {}
 
 func (x *Utxo) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[61]
+	mi := &file_client_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5734,7 +5965,7 @@ func (x *Utxo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Utxo.ProtoReflect.Descriptor instead.
 func (*Utxo) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{61}
+	return file_client_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *Utxo) GetStaticAddress() string {
@@ -5799,7 +6030,7 @@ type WithdrawDepositsRequest struct {
 
 func (x *WithdrawDepositsRequest) Reset() {
 	*x = WithdrawDepositsRequest{}
-	mi := &file_client_proto_msgTypes[62]
+	mi := &file_client_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5811,7 +6042,7 @@ func (x *WithdrawDepositsRequest) String() string {
 func (*WithdrawDepositsRequest) ProtoMessage() {}
 
 func (x *WithdrawDepositsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[62]
+	mi := &file_client_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5824,7 +6055,7 @@ func (x *WithdrawDepositsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawDepositsRequest.ProtoReflect.Descriptor instead.
 func (*WithdrawDepositsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{62}
+	return file_client_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *WithdrawDepositsRequest) GetOutpoints() []*lnrpc.OutPoint {
@@ -5876,7 +6107,7 @@ type WithdrawDepositsResponse struct {
 
 func (x *WithdrawDepositsResponse) Reset() {
 	*x = WithdrawDepositsResponse{}
-	mi := &file_client_proto_msgTypes[63]
+	mi := &file_client_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5888,7 +6119,7 @@ func (x *WithdrawDepositsResponse) String() string {
 func (*WithdrawDepositsResponse) ProtoMessage() {}
 
 func (x *WithdrawDepositsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[63]
+	mi := &file_client_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5901,7 +6132,7 @@ func (x *WithdrawDepositsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawDepositsResponse.ProtoReflect.Descriptor instead.
 func (*WithdrawDepositsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{63}
+	return file_client_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *WithdrawDepositsResponse) GetWithdrawalTxHash() string {
@@ -5937,7 +6168,7 @@ type ListStaticAddressDepositsRequest struct {
 
 func (x *ListStaticAddressDepositsRequest) Reset() {
 	*x = ListStaticAddressDepositsRequest{}
-	mi := &file_client_proto_msgTypes[64]
+	mi := &file_client_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5949,7 +6180,7 @@ func (x *ListStaticAddressDepositsRequest) String() string {
 func (*ListStaticAddressDepositsRequest) ProtoMessage() {}
 
 func (x *ListStaticAddressDepositsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[64]
+	mi := &file_client_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5962,7 +6193,7 @@ func (x *ListStaticAddressDepositsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStaticAddressDepositsRequest.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressDepositsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{64}
+	return file_client_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListStaticAddressDepositsRequest) GetStateFilter() DepositState {
@@ -5997,7 +6228,7 @@ type ListStaticAddressDepositsResponse struct {
 
 func (x *ListStaticAddressDepositsResponse) Reset() {
 	*x = ListStaticAddressDepositsResponse{}
-	mi := &file_client_proto_msgTypes[65]
+	mi := &file_client_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6009,7 +6240,7 @@ func (x *ListStaticAddressDepositsResponse) String() string {
 func (*ListStaticAddressDepositsResponse) ProtoMessage() {}
 
 func (x *ListStaticAddressDepositsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[65]
+	mi := &file_client_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6022,7 +6253,7 @@ func (x *ListStaticAddressDepositsResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListStaticAddressDepositsResponse.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressDepositsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{65}
+	return file_client_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ListStaticAddressDepositsResponse) GetFilteredDeposits() []*Deposit {
@@ -6040,7 +6271,7 @@ type ListStaticAddressWithdrawalRequest struct {
 
 func (x *ListStaticAddressWithdrawalRequest) Reset() {
 	*x = ListStaticAddressWithdrawalRequest{}
-	mi := &file_client_proto_msgTypes[66]
+	mi := &file_client_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6052,7 +6283,7 @@ func (x *ListStaticAddressWithdrawalRequest) String() string {
 func (*ListStaticAddressWithdrawalRequest) ProtoMessage() {}
 
 func (x *ListStaticAddressWithdrawalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[66]
+	mi := &file_client_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6065,7 +6296,7 @@ func (x *ListStaticAddressWithdrawalRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListStaticAddressWithdrawalRequest.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressWithdrawalRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{66}
+	return file_client_proto_rawDescGZIP(), []int{68}
 }
 
 type ListStaticAddressWithdrawalResponse struct {
@@ -6079,7 +6310,7 @@ type ListStaticAddressWithdrawalResponse struct {
 
 func (x *ListStaticAddressWithdrawalResponse) Reset() {
 	*x = ListStaticAddressWithdrawalResponse{}
-	mi := &file_client_proto_msgTypes[67]
+	mi := &file_client_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6091,7 +6322,7 @@ func (x *ListStaticAddressWithdrawalResponse) String() string {
 func (*ListStaticAddressWithdrawalResponse) ProtoMessage() {}
 
 func (x *ListStaticAddressWithdrawalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[67]
+	mi := &file_client_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6104,7 +6335,7 @@ func (x *ListStaticAddressWithdrawalResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ListStaticAddressWithdrawalResponse.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressWithdrawalResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{67}
+	return file_client_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ListStaticAddressWithdrawalResponse) GetWithdrawals() []*StaticAddressWithdrawal {
@@ -6122,7 +6353,7 @@ type ListStaticAddressSwapsRequest struct {
 
 func (x *ListStaticAddressSwapsRequest) Reset() {
 	*x = ListStaticAddressSwapsRequest{}
-	mi := &file_client_proto_msgTypes[68]
+	mi := &file_client_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6134,7 +6365,7 @@ func (x *ListStaticAddressSwapsRequest) String() string {
 func (*ListStaticAddressSwapsRequest) ProtoMessage() {}
 
 func (x *ListStaticAddressSwapsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[68]
+	mi := &file_client_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6147,7 +6378,7 @@ func (x *ListStaticAddressSwapsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStaticAddressSwapsRequest.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressSwapsRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{68}
+	return file_client_proto_rawDescGZIP(), []int{70}
 }
 
 type ListStaticAddressSwapsResponse struct {
@@ -6161,7 +6392,7 @@ type ListStaticAddressSwapsResponse struct {
 
 func (x *ListStaticAddressSwapsResponse) Reset() {
 	*x = ListStaticAddressSwapsResponse{}
-	mi := &file_client_proto_msgTypes[69]
+	mi := &file_client_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6173,7 +6404,7 @@ func (x *ListStaticAddressSwapsResponse) String() string {
 func (*ListStaticAddressSwapsResponse) ProtoMessage() {}
 
 func (x *ListStaticAddressSwapsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[69]
+	mi := &file_client_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6186,7 +6417,7 @@ func (x *ListStaticAddressSwapsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStaticAddressSwapsResponse.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressSwapsResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{69}
+	return file_client_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ListStaticAddressSwapsResponse) GetSwaps() []*StaticAddressLoopInSwap {
@@ -6204,7 +6435,7 @@ type StaticAddressSummaryRequest struct {
 
 func (x *StaticAddressSummaryRequest) Reset() {
 	*x = StaticAddressSummaryRequest{}
-	mi := &file_client_proto_msgTypes[70]
+	mi := &file_client_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6216,7 +6447,7 @@ func (x *StaticAddressSummaryRequest) String() string {
 func (*StaticAddressSummaryRequest) ProtoMessage() {}
 
 func (x *StaticAddressSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[70]
+	mi := &file_client_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6229,7 +6460,7 @@ func (x *StaticAddressSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressSummaryRequest.ProtoReflect.Descriptor instead.
 func (*StaticAddressSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{70}
+	return file_client_proto_rawDescGZIP(), []int{72}
 }
 
 type StaticAddressSummaryResponse struct {
@@ -6275,7 +6506,7 @@ type StaticAddressSummaryResponse struct {
 
 func (x *StaticAddressSummaryResponse) Reset() {
 	*x = StaticAddressSummaryResponse{}
-	mi := &file_client_proto_msgTypes[71]
+	mi := &file_client_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6287,7 +6518,7 @@ func (x *StaticAddressSummaryResponse) String() string {
 func (*StaticAddressSummaryResponse) ProtoMessage() {}
 
 func (x *StaticAddressSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[71]
+	mi := &file_client_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6300,7 +6531,7 @@ func (x *StaticAddressSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressSummaryResponse.ProtoReflect.Descriptor instead.
 func (*StaticAddressSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{71}
+	return file_client_proto_rawDescGZIP(), []int{73}
 }
 
 // Deprecated: Marked as deprecated in client.proto.
@@ -6441,7 +6672,7 @@ type Deposit struct {
 
 func (x *Deposit) Reset() {
 	*x = Deposit{}
-	mi := &file_client_proto_msgTypes[72]
+	mi := &file_client_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6453,7 +6684,7 @@ func (x *Deposit) String() string {
 func (*Deposit) ProtoMessage() {}
 
 func (x *Deposit) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[72]
+	mi := &file_client_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6466,7 +6697,7 @@ func (x *Deposit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deposit.ProtoReflect.Descriptor instead.
 func (*Deposit) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{72}
+	return file_client_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *Deposit) GetId() []byte {
@@ -6581,7 +6812,7 @@ type StaticAddressWithdrawal struct {
 
 func (x *StaticAddressWithdrawal) Reset() {
 	*x = StaticAddressWithdrawal{}
-	mi := &file_client_proto_msgTypes[73]
+	mi := &file_client_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6593,7 +6824,7 @@ func (x *StaticAddressWithdrawal) String() string {
 func (*StaticAddressWithdrawal) ProtoMessage() {}
 
 func (x *StaticAddressWithdrawal) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[73]
+	mi := &file_client_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6606,7 +6837,7 @@ func (x *StaticAddressWithdrawal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressWithdrawal.ProtoReflect.Descriptor instead.
 func (*StaticAddressWithdrawal) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{73}
+	return file_client_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *StaticAddressWithdrawal) GetTxId() string {
@@ -6706,7 +6937,7 @@ type StaticAddressLoopInSwap struct {
 
 func (x *StaticAddressLoopInSwap) Reset() {
 	*x = StaticAddressLoopInSwap{}
-	mi := &file_client_proto_msgTypes[74]
+	mi := &file_client_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6718,7 +6949,7 @@ func (x *StaticAddressLoopInSwap) String() string {
 func (*StaticAddressLoopInSwap) ProtoMessage() {}
 
 func (x *StaticAddressLoopInSwap) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[74]
+	mi := &file_client_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6731,7 +6962,7 @@ func (x *StaticAddressLoopInSwap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressLoopInSwap.ProtoReflect.Descriptor instead.
 func (*StaticAddressLoopInSwap) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{74}
+	return file_client_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *StaticAddressLoopInSwap) GetSwapHash() []byte {
@@ -6880,7 +7111,7 @@ type StaticAddressLoopInRequest struct {
 
 func (x *StaticAddressLoopInRequest) Reset() {
 	*x = StaticAddressLoopInRequest{}
-	mi := &file_client_proto_msgTypes[75]
+	mi := &file_client_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6892,7 +7123,7 @@ func (x *StaticAddressLoopInRequest) String() string {
 func (*StaticAddressLoopInRequest) ProtoMessage() {}
 
 func (x *StaticAddressLoopInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[75]
+	mi := &file_client_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6905,7 +7136,7 @@ func (x *StaticAddressLoopInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressLoopInRequest.ProtoReflect.Descriptor instead.
 func (*StaticAddressLoopInRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{75}
+	return file_client_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *StaticAddressLoopInRequest) GetOutpoints() []string {
@@ -7040,7 +7271,7 @@ type StaticAddressLoopInResponse struct {
 
 func (x *StaticAddressLoopInResponse) Reset() {
 	*x = StaticAddressLoopInResponse{}
-	mi := &file_client_proto_msgTypes[76]
+	mi := &file_client_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7052,7 +7283,7 @@ func (x *StaticAddressLoopInResponse) String() string {
 func (*StaticAddressLoopInResponse) ProtoMessage() {}
 
 func (x *StaticAddressLoopInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[76]
+	mi := &file_client_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7065,7 +7296,7 @@ func (x *StaticAddressLoopInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressLoopInResponse.ProtoReflect.Descriptor instead.
 func (*StaticAddressLoopInResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{76}
+	return file_client_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *StaticAddressLoopInResponse) GetSwapHash() []byte {
@@ -7198,7 +7429,7 @@ type AssetLoopOutRequest struct {
 
 func (x *AssetLoopOutRequest) Reset() {
 	*x = AssetLoopOutRequest{}
-	mi := &file_client_proto_msgTypes[77]
+	mi := &file_client_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7210,7 +7441,7 @@ func (x *AssetLoopOutRequest) String() string {
 func (*AssetLoopOutRequest) ProtoMessage() {}
 
 func (x *AssetLoopOutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[77]
+	mi := &file_client_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7223,7 +7454,7 @@ func (x *AssetLoopOutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetLoopOutRequest.ProtoReflect.Descriptor instead.
 func (*AssetLoopOutRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{77}
+	return file_client_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *AssetLoopOutRequest) GetAssetId() []byte {
@@ -7285,7 +7516,7 @@ type AssetRfqInfo struct {
 
 func (x *AssetRfqInfo) Reset() {
 	*x = AssetRfqInfo{}
-	mi := &file_client_proto_msgTypes[78]
+	mi := &file_client_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7297,7 +7528,7 @@ func (x *AssetRfqInfo) String() string {
 func (*AssetRfqInfo) ProtoMessage() {}
 
 func (x *AssetRfqInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[78]
+	mi := &file_client_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7310,7 +7541,7 @@ func (x *AssetRfqInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetRfqInfo.ProtoReflect.Descriptor instead.
 func (*AssetRfqInfo) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{78}
+	return file_client_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *AssetRfqInfo) GetPrepayRfqId() []byte {
@@ -7399,7 +7630,7 @@ type FixedPoint struct {
 
 func (x *FixedPoint) Reset() {
 	*x = FixedPoint{}
-	mi := &file_client_proto_msgTypes[79]
+	mi := &file_client_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7411,7 +7642,7 @@ func (x *FixedPoint) String() string {
 func (*FixedPoint) ProtoMessage() {}
 
 func (x *FixedPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[79]
+	mi := &file_client_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7424,7 +7655,7 @@ func (x *FixedPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FixedPoint.ProtoReflect.Descriptor instead.
 func (*FixedPoint) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{79}
+	return file_client_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *FixedPoint) GetCoefficient() string {
@@ -7458,7 +7689,7 @@ type AssetLoopOutInfo struct {
 
 func (x *AssetLoopOutInfo) Reset() {
 	*x = AssetLoopOutInfo{}
-	mi := &file_client_proto_msgTypes[80]
+	mi := &file_client_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7470,7 +7701,7 @@ func (x *AssetLoopOutInfo) String() string {
 func (*AssetLoopOutInfo) ProtoMessage() {}
 
 func (x *AssetLoopOutInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[80]
+	mi := &file_client_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7483,7 +7714,7 @@ func (x *AssetLoopOutInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssetLoopOutInfo.ProtoReflect.Descriptor instead.
 func (*AssetLoopOutInfo) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{80}
+	return file_client_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *AssetLoopOutInfo) GetAssetId() string {
@@ -7531,7 +7762,7 @@ type StatelessRecovery struct {
 
 func (x *StatelessRecovery) Reset() {
 	*x = StatelessRecovery{}
-	mi := &file_client_proto_msgTypes[81]
+	mi := &file_client_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7543,7 +7774,7 @@ func (x *StatelessRecovery) String() string {
 func (*StatelessRecovery) ProtoMessage() {}
 
 func (x *StatelessRecovery) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[81]
+	mi := &file_client_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7556,7 +7787,7 @@ func (x *StatelessRecovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatelessRecovery.ProtoReflect.Descriptor instead.
 func (*StatelessRecovery) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{81}
+	return file_client_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *StatelessRecovery) GetServerPubkey() []byte {
@@ -7607,7 +7838,7 @@ type CooperativeSweep struct {
 
 func (x *CooperativeSweep) Reset() {
 	*x = CooperativeSweep{}
-	mi := &file_client_proto_msgTypes[82]
+	mi := &file_client_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7619,7 +7850,7 @@ func (x *CooperativeSweep) String() string {
 func (*CooperativeSweep) ProtoMessage() {}
 
 func (x *CooperativeSweep) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[82]
+	mi := &file_client_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7632,7 +7863,7 @@ func (x *CooperativeSweep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CooperativeSweep.ProtoReflect.Descriptor instead.
 func (*CooperativeSweep) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{82}
+	return file_client_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *CooperativeSweep) GetPaymentAddress() []byte {
@@ -7664,7 +7895,7 @@ type ListStaticAddressesRequest struct {
 
 func (x *ListStaticAddressesRequest) Reset() {
 	*x = ListStaticAddressesRequest{}
-	mi := &file_client_proto_msgTypes[83]
+	mi := &file_client_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7676,7 +7907,7 @@ func (x *ListStaticAddressesRequest) String() string {
 func (*ListStaticAddressesRequest) ProtoMessage() {}
 
 func (x *ListStaticAddressesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[83]
+	mi := &file_client_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7689,7 +7920,7 @@ func (x *ListStaticAddressesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStaticAddressesRequest.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressesRequest) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{83}
+	return file_client_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ListStaticAddressesRequest) GetLabels() []string {
@@ -7751,7 +7982,7 @@ type StaticAddressInfo struct {
 
 func (x *StaticAddressInfo) Reset() {
 	*x = StaticAddressInfo{}
-	mi := &file_client_proto_msgTypes[84]
+	mi := &file_client_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7763,7 +7994,7 @@ func (x *StaticAddressInfo) String() string {
 func (*StaticAddressInfo) ProtoMessage() {}
 
 func (x *StaticAddressInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[84]
+	mi := &file_client_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7776,7 +8007,7 @@ func (x *StaticAddressInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaticAddressInfo.ProtoReflect.Descriptor instead.
 func (*StaticAddressInfo) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{84}
+	return file_client_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *StaticAddressInfo) GetStaticAddress() string {
@@ -7853,7 +8084,7 @@ type ListStaticAddressesResponse struct {
 
 func (x *ListStaticAddressesResponse) Reset() {
 	*x = ListStaticAddressesResponse{}
-	mi := &file_client_proto_msgTypes[85]
+	mi := &file_client_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7865,7 +8096,7 @@ func (x *ListStaticAddressesResponse) String() string {
 func (*ListStaticAddressesResponse) ProtoMessage() {}
 
 func (x *ListStaticAddressesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_client_proto_msgTypes[85]
+	mi := &file_client_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7878,7 +8109,7 @@ func (x *ListStaticAddressesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStaticAddressesResponse.ProtoReflect.Descriptor instead.
 func (*ListStaticAddressesResponse) Descriptor() ([]byte, []int) {
-	return file_client_proto_rawDescGZIP(), []int{85}
+	return file_client_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ListStaticAddressesResponse) GetAddresses() []*StaticAddressInfo {
@@ -7905,7 +8136,7 @@ const file_client_proto_rawDesc = "" +
 	"\x19StaticOpenChannelResponse\x122\n" +
 	"\x15channel_open_outpoint\x18\x01 \x01(\tR\x13channelOpenOutpoint\"\x13\n" +
 	"\x11StopDaemonRequest\"\x14\n" +
-	"\x12StopDaemonResponse\"\xff\x06\n" +
+	"\x12StopDaemonResponse\"\xa6\a\n" +
 	"\x0eLoopOutRequest\x12\x10\n" +
 	"\x03amt\x18\x01 \x01(\x03R\x03amt\x12\x12\n" +
 	"\x04dest\x18\x02 \x01(\tR\x04dest\x12/\n" +
@@ -7930,7 +8161,8 @@ const file_client_proto_rawDesc = "" +
 	"\x0fpayment_timeout\x18\x13 \x01(\rR\x0epaymentTimeout\x12;\n" +
 	"\n" +
 	"asset_info\x18\x14 \x01(\v2\x1c.looprpc.AssetLoopOutRequestR\tassetInfo\x12;\n" +
-	"\x0easset_rfq_info\x18\x15 \x01(\v2\x15.looprpc.AssetRfqInfoR\fassetRfqInfo\"\xd4\x02\n" +
+	"\x0easset_rfq_info\x18\x15 \x01(\v2\x15.looprpc.AssetRfqInfoR\fassetRfqInfo\x12%\n" +
+	"\x0ehtlc_screening\x18\x16 \x01(\bR\rhtlcScreening\"\xd4\x02\n" +
 	"\rLoopInRequest\x12\x10\n" +
 	"\x03amt\x18\x01 \x01(\x03R\x03amt\x12 \n" +
 	"\fmax_swap_fee\x18\x02 \x01(\x03R\n" +
@@ -7995,7 +8227,24 @@ const file_client_proto_rawDesc = "" +
 	"\aLOOP_IN\x10\x02\"f\n" +
 	"\x11ListSwapsResponse\x12)\n" +
 	"\x05swaps\x18\x01 \x03(\v2\x13.looprpc.SwapStatusR\x05swaps\x12&\n" +
-	"\x0fnext_start_time\x18\x02 \x01(\x03R\rnextStartTime\"\xd6\x02\n" +
+	"\x0fnext_start_time\x18\x02 \x01(\x03R\rnextStartTime\"\xb3\x02\n" +
+	"\x14HtlcScreeningRequest\x12\x1b\n" +
+	"\tswap_hash\x18\x01 \x01(\fR\bswapHash\x12\x1b\n" +
+	"\thtlc_txid\x18\x02 \x01(\fR\bhtlcTxid\x12*\n" +
+	"\x11htlc_output_index\x18\x03 \x01(\rR\x0fhtlcOutputIndex\x12!\n" +
+	"\fhtlc_address\x18\x04 \x01(\tR\vhtlcAddress\x12\x10\n" +
+	"\x03amt\x18\x05 \x01(\x03R\x03amt\x12\x15\n" +
+	"\x06raw_tx\x18\x06 \x01(\fR\x05rawTx\x12\x1f\n" +
+	"\vconf_height\x18\a \x01(\x05R\n" +
+	"confHeight\x12\x1a\n" +
+	"\bdeadline\x18\b \x01(\x03R\bdeadline\x12,\n" +
+	"\x12htlc_expiry_height\x18\t \x01(\x05R\x10htlcExpiryHeight\"\xad\x01\n" +
+	"\x15HtlcScreeningResponse\x12\x1b\n" +
+	"\tswap_hash\x18\x01 \x01(\fR\bswapHash\x12\x16\n" +
+	"\x06accept\x18\x02 \x01(\bR\x06accept\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x1b\n" +
+	"\thtlc_txid\x18\x04 \x01(\fR\bhtlcTxid\x12*\n" +
+	"\x11htlc_output_index\x18\x05 \x01(\rR\x0fhtlcOutputIndex\"\xd6\x02\n" +
 	"\x10SweepHtlcRequest\x12!\n" +
 	"\fdest_address\x18\x01 \x01(\tR\vdestAddress\x12\"\n" +
 	"\rsat_per_vbyte\x18\x02 \x01(\rR\vsatPerVbyte\x12\x1a\n" +
@@ -8026,7 +8275,7 @@ const file_client_proto_rawDesc = "" +
 	"\x0fmin_swap_amount\x18\x05 \x01(\x03R\rminSwapAmount\x12&\n" +
 	"\x0fmax_swap_amount\x18\x06 \x01(\x03R\rmaxSwapAmount\x12$\n" +
 	"\x0emin_cltv_delta\x18\b \x01(\x05R\fminCltvDelta\x12$\n" +
-	"\x0emax_cltv_delta\x18\t \x01(\x05R\fmaxCltvDeltaJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\a\x10\b\"\xd8\x03\n" +
+	"\x0emax_cltv_delta\x18\t \x01(\x05R\fmaxCltvDeltaJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\a\x10\b\"\xff\x03\n" +
 	"\fQuoteRequest\x12\x10\n" +
 	"\x03amt\x18\x01 \x01(\x03R\x03amt\x12\x1f\n" +
 	"\vconf_target\x18\x02 \x01(\x05R\n" +
@@ -8041,7 +8290,8 @@ const file_client_proto_rawDesc = "" +
 	"asset_info\x18\t \x01(\v2\x1c.looprpc.AssetLoopOutRequestR\tassetInfo\x120\n" +
 	"\x14auto_select_deposits\x18\n" +
 	" \x01(\bR\x12autoSelectDeposits\x12\x12\n" +
-	"\x04fast\x18\v \x01(\bR\x04fast\"\xcf\x01\n" +
+	"\x04fast\x18\v \x01(\bR\x04fast\x12%\n" +
+	"\x0ehtlc_screening\x18\f \x01(\bR\rhtlcScreening\"\xcf\x01\n" +
 	"\x0fInQuoteResponse\x12 \n" +
 	"\fswap_fee_sat\x18\x01 \x01(\x03R\n" +
 	"swapFeeSat\x12/\n" +
@@ -8482,7 +8732,7 @@ const file_client_proto_rawDesc = "" +
 	"\x1bSTATIC_ADDRESS_TYPE_UNKNOWN\x10\x00\x12\x1e\n" +
 	"\x1aSTATIC_ADDRESS_TYPE_LEGACY\x10\x01\x12\x1f\n" +
 	"\x1bSTATIC_ADDRESS_TYPE_RECEIVE\x10\x02\x12\x1e\n" +
-	"\x1aSTATIC_ADDRESS_TYPE_CHANGE\x10\x032\x9d\x16\n" +
+	"\x1aSTATIC_ADDRESS_TYPE_CHANGE\x10\x032\xf6\x16\n" +
 	"\n" +
 	"SwapClient\x129\n" +
 	"\aLoopOut\x12\x17.looprpc.LoopOutRequest\x1a\x15.looprpc.SwapResponse\x127\n" +
@@ -8521,7 +8771,8 @@ const file_client_proto_rawDesc = "" +
 	"\x17GetStaticAddressSummary\x12$.looprpc.StaticAddressSummaryRequest\x1a%.looprpc.StaticAddressSummaryResponse\x12`\n" +
 	"\x13StaticAddressLoopIn\x12#.looprpc.StaticAddressLoopInRequest\x1a$.looprpc.StaticAddressLoopInResponse\x12Z\n" +
 	"\x11StaticOpenChannel\x12!.looprpc.StaticOpenChannelRequest\x1a\".looprpc.StaticOpenChannelResponse\x12`\n" +
-	"\x13ListStaticAddresses\x12#.looprpc.ListStaticAddressesRequest\x1a$.looprpc.ListStaticAddressesResponseB'Z%github.com/lightninglabs/loop/looprpcb\x06proto3"
+	"\x13ListStaticAddresses\x12#.looprpc.ListStaticAddressesRequest\x1a$.looprpc.ListStaticAddressesResponse\x12W\n" +
+	"\x12ScreenLoopOutHtlcs\x12\x1e.looprpc.HtlcScreeningResponse\x1a\x1d.looprpc.HtlcScreeningRequest(\x010\x01B'Z%github.com/lightninglabs/loop/looprpcb\x06proto3"
 
 var (
 	file_client_proto_rawDescOnce sync.Once
@@ -8536,7 +8787,7 @@ func file_client_proto_rawDescGZIP() []byte {
 }
 
 var file_client_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
-var file_client_proto_msgTypes = make([]protoimpl.MessageInfo, 87)
+var file_client_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
 var file_client_proto_goTypes = []any{
 	(AddressType)(0),                            // 0: looprpc.AddressType
 	(SwapType)(0),                               // 1: looprpc.SwapType
@@ -8562,219 +8813,223 @@ var file_client_proto_goTypes = []any{
 	(*ListSwapsRequest)(nil),                    // 21: looprpc.ListSwapsRequest
 	(*ListSwapsFilter)(nil),                     // 22: looprpc.ListSwapsFilter
 	(*ListSwapsResponse)(nil),                   // 23: looprpc.ListSwapsResponse
-	(*SweepHtlcRequest)(nil),                    // 24: looprpc.SweepHtlcRequest
-	(*SweepHtlcResponse)(nil),                   // 25: looprpc.SweepHtlcResponse
-	(*PublishNotRequested)(nil),                 // 26: looprpc.PublishNotRequested
-	(*PublishSucceeded)(nil),                    // 27: looprpc.PublishSucceeded
-	(*PublishFailed)(nil),                       // 28: looprpc.PublishFailed
-	(*SwapInfoRequest)(nil),                     // 29: looprpc.SwapInfoRequest
-	(*TermsRequest)(nil),                        // 30: looprpc.TermsRequest
-	(*InTermsResponse)(nil),                     // 31: looprpc.InTermsResponse
-	(*OutTermsResponse)(nil),                    // 32: looprpc.OutTermsResponse
-	(*QuoteRequest)(nil),                        // 33: looprpc.QuoteRequest
-	(*InQuoteResponse)(nil),                     // 34: looprpc.InQuoteResponse
-	(*OutQuoteResponse)(nil),                    // 35: looprpc.OutQuoteResponse
-	(*ProbeRequest)(nil),                        // 36: looprpc.ProbeRequest
-	(*ProbeResponse)(nil),                       // 37: looprpc.ProbeResponse
-	(*TokensRequest)(nil),                       // 38: looprpc.TokensRequest
-	(*TokensResponse)(nil),                      // 39: looprpc.TokensResponse
-	(*FetchL402TokenRequest)(nil),               // 40: looprpc.FetchL402TokenRequest
-	(*FetchL402TokenResponse)(nil),              // 41: looprpc.FetchL402TokenResponse
-	(*L402Token)(nil),                           // 42: looprpc.L402Token
-	(*LoopStats)(nil),                           // 43: looprpc.LoopStats
-	(*GetInfoRequest)(nil),                      // 44: looprpc.GetInfoRequest
-	(*GetInfoResponse)(nil),                     // 45: looprpc.GetInfoResponse
-	(*GetLiquidityParamsRequest)(nil),           // 46: looprpc.GetLiquidityParamsRequest
-	(*LiquidityParameters)(nil),                 // 47: looprpc.LiquidityParameters
-	(*EasyAssetAutoloopParams)(nil),             // 48: looprpc.EasyAssetAutoloopParams
-	(*LiquidityRule)(nil),                       // 49: looprpc.LiquidityRule
-	(*SetLiquidityParamsRequest)(nil),           // 50: looprpc.SetLiquidityParamsRequest
-	(*SetLiquidityParamsResponse)(nil),          // 51: looprpc.SetLiquidityParamsResponse
-	(*SuggestSwapsRequest)(nil),                 // 52: looprpc.SuggestSwapsRequest
-	(*Disqualified)(nil),                        // 53: looprpc.Disqualified
-	(*SuggestSwapsResponse)(nil),                // 54: looprpc.SuggestSwapsResponse
-	(*AbandonSwapRequest)(nil),                  // 55: looprpc.AbandonSwapRequest
-	(*AbandonSwapResponse)(nil),                 // 56: looprpc.AbandonSwapResponse
-	(*ListReservationsRequest)(nil),             // 57: looprpc.ListReservationsRequest
-	(*ListReservationsResponse)(nil),            // 58: looprpc.ListReservationsResponse
-	(*ClientReservation)(nil),                   // 59: looprpc.ClientReservation
-	(*InstantOutRequest)(nil),                   // 60: looprpc.InstantOutRequest
-	(*InstantOutResponse)(nil),                  // 61: looprpc.InstantOutResponse
-	(*InstantOutQuoteRequest)(nil),              // 62: looprpc.InstantOutQuoteRequest
-	(*InstantOutQuoteResponse)(nil),             // 63: looprpc.InstantOutQuoteResponse
-	(*ListInstantOutsRequest)(nil),              // 64: looprpc.ListInstantOutsRequest
-	(*ListInstantOutsResponse)(nil),             // 65: looprpc.ListInstantOutsResponse
-	(*InstantOut)(nil),                          // 66: looprpc.InstantOut
-	(*NewStaticAddressRequest)(nil),             // 67: looprpc.NewStaticAddressRequest
-	(*NewStaticAddressResponse)(nil),            // 68: looprpc.NewStaticAddressResponse
-	(*UpdateStaticAddressLabelRequest)(nil),     // 69: looprpc.UpdateStaticAddressLabelRequest
-	(*UpdateStaticAddressLabelResponse)(nil),    // 70: looprpc.UpdateStaticAddressLabelResponse
-	(*ListUnspentDepositsRequest)(nil),          // 71: looprpc.ListUnspentDepositsRequest
-	(*ListUnspentDepositsResponse)(nil),         // 72: looprpc.ListUnspentDepositsResponse
-	(*Utxo)(nil),                                // 73: looprpc.Utxo
-	(*WithdrawDepositsRequest)(nil),             // 74: looprpc.WithdrawDepositsRequest
-	(*WithdrawDepositsResponse)(nil),            // 75: looprpc.WithdrawDepositsResponse
-	(*ListStaticAddressDepositsRequest)(nil),    // 76: looprpc.ListStaticAddressDepositsRequest
-	(*ListStaticAddressDepositsResponse)(nil),   // 77: looprpc.ListStaticAddressDepositsResponse
-	(*ListStaticAddressWithdrawalRequest)(nil),  // 78: looprpc.ListStaticAddressWithdrawalRequest
-	(*ListStaticAddressWithdrawalResponse)(nil), // 79: looprpc.ListStaticAddressWithdrawalResponse
-	(*ListStaticAddressSwapsRequest)(nil),       // 80: looprpc.ListStaticAddressSwapsRequest
-	(*ListStaticAddressSwapsResponse)(nil),      // 81: looprpc.ListStaticAddressSwapsResponse
-	(*StaticAddressSummaryRequest)(nil),         // 82: looprpc.StaticAddressSummaryRequest
-	(*StaticAddressSummaryResponse)(nil),        // 83: looprpc.StaticAddressSummaryResponse
-	(*Deposit)(nil),                             // 84: looprpc.Deposit
-	(*StaticAddressWithdrawal)(nil),             // 85: looprpc.StaticAddressWithdrawal
-	(*StaticAddressLoopInSwap)(nil),             // 86: looprpc.StaticAddressLoopInSwap
-	(*StaticAddressLoopInRequest)(nil),          // 87: looprpc.StaticAddressLoopInRequest
-	(*StaticAddressLoopInResponse)(nil),         // 88: looprpc.StaticAddressLoopInResponse
-	(*AssetLoopOutRequest)(nil),                 // 89: looprpc.AssetLoopOutRequest
-	(*AssetRfqInfo)(nil),                        // 90: looprpc.AssetRfqInfo
-	(*FixedPoint)(nil),                          // 91: looprpc.FixedPoint
-	(*AssetLoopOutInfo)(nil),                    // 92: looprpc.AssetLoopOutInfo
-	(*StatelessRecovery)(nil),                   // 93: looprpc.StatelessRecovery
-	(*CooperativeSweep)(nil),                    // 94: looprpc.CooperativeSweep
-	(*ListStaticAddressesRequest)(nil),          // 95: looprpc.ListStaticAddressesRequest
-	(*StaticAddressInfo)(nil),                   // 96: looprpc.StaticAddressInfo
-	(*ListStaticAddressesResponse)(nil),         // 97: looprpc.ListStaticAddressesResponse
-	nil,                                         // 98: looprpc.LiquidityParameters.EasyAssetParamsEntry
-	(*lnrpc.OpenChannelRequest)(nil),            // 99: lnrpc.OpenChannelRequest
-	(*swapserverrpc.RouteHint)(nil),             // 100: looprpc.RouteHint
-	(*lnrpc.OutPoint)(nil),                      // 101: lnrpc.OutPoint
+	(*HtlcScreeningRequest)(nil),                // 24: looprpc.HtlcScreeningRequest
+	(*HtlcScreeningResponse)(nil),               // 25: looprpc.HtlcScreeningResponse
+	(*SweepHtlcRequest)(nil),                    // 26: looprpc.SweepHtlcRequest
+	(*SweepHtlcResponse)(nil),                   // 27: looprpc.SweepHtlcResponse
+	(*PublishNotRequested)(nil),                 // 28: looprpc.PublishNotRequested
+	(*PublishSucceeded)(nil),                    // 29: looprpc.PublishSucceeded
+	(*PublishFailed)(nil),                       // 30: looprpc.PublishFailed
+	(*SwapInfoRequest)(nil),                     // 31: looprpc.SwapInfoRequest
+	(*TermsRequest)(nil),                        // 32: looprpc.TermsRequest
+	(*InTermsResponse)(nil),                     // 33: looprpc.InTermsResponse
+	(*OutTermsResponse)(nil),                    // 34: looprpc.OutTermsResponse
+	(*QuoteRequest)(nil),                        // 35: looprpc.QuoteRequest
+	(*InQuoteResponse)(nil),                     // 36: looprpc.InQuoteResponse
+	(*OutQuoteResponse)(nil),                    // 37: looprpc.OutQuoteResponse
+	(*ProbeRequest)(nil),                        // 38: looprpc.ProbeRequest
+	(*ProbeResponse)(nil),                       // 39: looprpc.ProbeResponse
+	(*TokensRequest)(nil),                       // 40: looprpc.TokensRequest
+	(*TokensResponse)(nil),                      // 41: looprpc.TokensResponse
+	(*FetchL402TokenRequest)(nil),               // 42: looprpc.FetchL402TokenRequest
+	(*FetchL402TokenResponse)(nil),              // 43: looprpc.FetchL402TokenResponse
+	(*L402Token)(nil),                           // 44: looprpc.L402Token
+	(*LoopStats)(nil),                           // 45: looprpc.LoopStats
+	(*GetInfoRequest)(nil),                      // 46: looprpc.GetInfoRequest
+	(*GetInfoResponse)(nil),                     // 47: looprpc.GetInfoResponse
+	(*GetLiquidityParamsRequest)(nil),           // 48: looprpc.GetLiquidityParamsRequest
+	(*LiquidityParameters)(nil),                 // 49: looprpc.LiquidityParameters
+	(*EasyAssetAutoloopParams)(nil),             // 50: looprpc.EasyAssetAutoloopParams
+	(*LiquidityRule)(nil),                       // 51: looprpc.LiquidityRule
+	(*SetLiquidityParamsRequest)(nil),           // 52: looprpc.SetLiquidityParamsRequest
+	(*SetLiquidityParamsResponse)(nil),          // 53: looprpc.SetLiquidityParamsResponse
+	(*SuggestSwapsRequest)(nil),                 // 54: looprpc.SuggestSwapsRequest
+	(*Disqualified)(nil),                        // 55: looprpc.Disqualified
+	(*SuggestSwapsResponse)(nil),                // 56: looprpc.SuggestSwapsResponse
+	(*AbandonSwapRequest)(nil),                  // 57: looprpc.AbandonSwapRequest
+	(*AbandonSwapResponse)(nil),                 // 58: looprpc.AbandonSwapResponse
+	(*ListReservationsRequest)(nil),             // 59: looprpc.ListReservationsRequest
+	(*ListReservationsResponse)(nil),            // 60: looprpc.ListReservationsResponse
+	(*ClientReservation)(nil),                   // 61: looprpc.ClientReservation
+	(*InstantOutRequest)(nil),                   // 62: looprpc.InstantOutRequest
+	(*InstantOutResponse)(nil),                  // 63: looprpc.InstantOutResponse
+	(*InstantOutQuoteRequest)(nil),              // 64: looprpc.InstantOutQuoteRequest
+	(*InstantOutQuoteResponse)(nil),             // 65: looprpc.InstantOutQuoteResponse
+	(*ListInstantOutsRequest)(nil),              // 66: looprpc.ListInstantOutsRequest
+	(*ListInstantOutsResponse)(nil),             // 67: looprpc.ListInstantOutsResponse
+	(*InstantOut)(nil),                          // 68: looprpc.InstantOut
+	(*NewStaticAddressRequest)(nil),             // 69: looprpc.NewStaticAddressRequest
+	(*NewStaticAddressResponse)(nil),            // 70: looprpc.NewStaticAddressResponse
+	(*UpdateStaticAddressLabelRequest)(nil),     // 71: looprpc.UpdateStaticAddressLabelRequest
+	(*UpdateStaticAddressLabelResponse)(nil),    // 72: looprpc.UpdateStaticAddressLabelResponse
+	(*ListUnspentDepositsRequest)(nil),          // 73: looprpc.ListUnspentDepositsRequest
+	(*ListUnspentDepositsResponse)(nil),         // 74: looprpc.ListUnspentDepositsResponse
+	(*Utxo)(nil),                                // 75: looprpc.Utxo
+	(*WithdrawDepositsRequest)(nil),             // 76: looprpc.WithdrawDepositsRequest
+	(*WithdrawDepositsResponse)(nil),            // 77: looprpc.WithdrawDepositsResponse
+	(*ListStaticAddressDepositsRequest)(nil),    // 78: looprpc.ListStaticAddressDepositsRequest
+	(*ListStaticAddressDepositsResponse)(nil),   // 79: looprpc.ListStaticAddressDepositsResponse
+	(*ListStaticAddressWithdrawalRequest)(nil),  // 80: looprpc.ListStaticAddressWithdrawalRequest
+	(*ListStaticAddressWithdrawalResponse)(nil), // 81: looprpc.ListStaticAddressWithdrawalResponse
+	(*ListStaticAddressSwapsRequest)(nil),       // 82: looprpc.ListStaticAddressSwapsRequest
+	(*ListStaticAddressSwapsResponse)(nil),      // 83: looprpc.ListStaticAddressSwapsResponse
+	(*StaticAddressSummaryRequest)(nil),         // 84: looprpc.StaticAddressSummaryRequest
+	(*StaticAddressSummaryResponse)(nil),        // 85: looprpc.StaticAddressSummaryResponse
+	(*Deposit)(nil),                             // 86: looprpc.Deposit
+	(*StaticAddressWithdrawal)(nil),             // 87: looprpc.StaticAddressWithdrawal
+	(*StaticAddressLoopInSwap)(nil),             // 88: looprpc.StaticAddressLoopInSwap
+	(*StaticAddressLoopInRequest)(nil),          // 89: looprpc.StaticAddressLoopInRequest
+	(*StaticAddressLoopInResponse)(nil),         // 90: looprpc.StaticAddressLoopInResponse
+	(*AssetLoopOutRequest)(nil),                 // 91: looprpc.AssetLoopOutRequest
+	(*AssetRfqInfo)(nil),                        // 92: looprpc.AssetRfqInfo
+	(*FixedPoint)(nil),                          // 93: looprpc.FixedPoint
+	(*AssetLoopOutInfo)(nil),                    // 94: looprpc.AssetLoopOutInfo
+	(*StatelessRecovery)(nil),                   // 95: looprpc.StatelessRecovery
+	(*CooperativeSweep)(nil),                    // 96: looprpc.CooperativeSweep
+	(*ListStaticAddressesRequest)(nil),          // 97: looprpc.ListStaticAddressesRequest
+	(*StaticAddressInfo)(nil),                   // 98: looprpc.StaticAddressInfo
+	(*ListStaticAddressesResponse)(nil),         // 99: looprpc.ListStaticAddressesResponse
+	nil,                                         // 100: looprpc.LiquidityParameters.EasyAssetParamsEntry
+	(*lnrpc.OpenChannelRequest)(nil),            // 101: lnrpc.OpenChannelRequest
+	(*swapserverrpc.RouteHint)(nil),             // 102: looprpc.RouteHint
+	(*lnrpc.OutPoint)(nil),                      // 103: lnrpc.OutPoint
 }
 var file_client_proto_depIdxs = []int32{
-	99,  // 0: looprpc.StaticOpenChannelRequest.open_channel_request:type_name -> lnrpc.OpenChannelRequest
+	101, // 0: looprpc.StaticOpenChannelRequest.open_channel_request:type_name -> lnrpc.OpenChannelRequest
 	0,   // 1: looprpc.LoopOutRequest.account_addr_type:type_name -> looprpc.AddressType
-	89,  // 2: looprpc.LoopOutRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
-	90,  // 3: looprpc.LoopOutRequest.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
-	100, // 4: looprpc.LoopInRequest.route_hints:type_name -> looprpc.RouteHint
+	91,  // 2: looprpc.LoopOutRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
+	92,  // 3: looprpc.LoopOutRequest.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
+	102, // 4: looprpc.LoopInRequest.route_hints:type_name -> looprpc.RouteHint
 	1,   // 5: looprpc.SwapStatus.type:type_name -> looprpc.SwapType
 	2,   // 6: looprpc.SwapStatus.state:type_name -> looprpc.SwapState
 	9,   // 7: looprpc.SwapStatus.static_loop_in_state:type_name -> looprpc.StaticAddressLoopInSwapState
 	3,   // 8: looprpc.SwapStatus.failure_reason:type_name -> looprpc.FailureReason
-	92,  // 9: looprpc.SwapStatus.asset_info:type_name -> looprpc.AssetLoopOutInfo
+	94,  // 9: looprpc.SwapStatus.asset_info:type_name -> looprpc.AssetLoopOutInfo
 	22,  // 10: looprpc.ListSwapsRequest.list_swap_filter:type_name -> looprpc.ListSwapsFilter
 	11,  // 11: looprpc.ListSwapsFilter.swap_type:type_name -> looprpc.ListSwapsFilter.SwapTypeFilter
 	20,  // 12: looprpc.ListSwapsResponse.swaps:type_name -> looprpc.SwapStatus
-	93,  // 13: looprpc.SweepHtlcRequest.stateless_recovery:type_name -> looprpc.StatelessRecovery
-	94,  // 14: looprpc.SweepHtlcRequest.cooperative:type_name -> looprpc.CooperativeSweep
-	26,  // 15: looprpc.SweepHtlcResponse.not_requested:type_name -> looprpc.PublishNotRequested
-	27,  // 16: looprpc.SweepHtlcResponse.published:type_name -> looprpc.PublishSucceeded
-	28,  // 17: looprpc.SweepHtlcResponse.failed:type_name -> looprpc.PublishFailed
-	100, // 18: looprpc.QuoteRequest.loop_in_route_hints:type_name -> looprpc.RouteHint
-	89,  // 19: looprpc.QuoteRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
-	90,  // 20: looprpc.OutQuoteResponse.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
-	100, // 21: looprpc.ProbeRequest.route_hints:type_name -> looprpc.RouteHint
-	42,  // 22: looprpc.TokensResponse.tokens:type_name -> looprpc.L402Token
-	43,  // 23: looprpc.GetInfoResponse.loop_out_stats:type_name -> looprpc.LoopStats
-	43,  // 24: looprpc.GetInfoResponse.loop_in_stats:type_name -> looprpc.LoopStats
-	49,  // 25: looprpc.LiquidityParameters.rules:type_name -> looprpc.LiquidityRule
+	95,  // 13: looprpc.SweepHtlcRequest.stateless_recovery:type_name -> looprpc.StatelessRecovery
+	96,  // 14: looprpc.SweepHtlcRequest.cooperative:type_name -> looprpc.CooperativeSweep
+	28,  // 15: looprpc.SweepHtlcResponse.not_requested:type_name -> looprpc.PublishNotRequested
+	29,  // 16: looprpc.SweepHtlcResponse.published:type_name -> looprpc.PublishSucceeded
+	30,  // 17: looprpc.SweepHtlcResponse.failed:type_name -> looprpc.PublishFailed
+	102, // 18: looprpc.QuoteRequest.loop_in_route_hints:type_name -> looprpc.RouteHint
+	91,  // 19: looprpc.QuoteRequest.asset_info:type_name -> looprpc.AssetLoopOutRequest
+	92,  // 20: looprpc.OutQuoteResponse.asset_rfq_info:type_name -> looprpc.AssetRfqInfo
+	102, // 21: looprpc.ProbeRequest.route_hints:type_name -> looprpc.RouteHint
+	44,  // 22: looprpc.TokensResponse.tokens:type_name -> looprpc.L402Token
+	45,  // 23: looprpc.GetInfoResponse.loop_out_stats:type_name -> looprpc.LoopStats
+	45,  // 24: looprpc.GetInfoResponse.loop_in_stats:type_name -> looprpc.LoopStats
+	51,  // 25: looprpc.LiquidityParameters.rules:type_name -> looprpc.LiquidityRule
 	0,   // 26: looprpc.LiquidityParameters.account_addr_type:type_name -> looprpc.AddressType
-	98,  // 27: looprpc.LiquidityParameters.easy_asset_params:type_name -> looprpc.LiquidityParameters.EasyAssetParamsEntry
+	100, // 27: looprpc.LiquidityParameters.easy_asset_params:type_name -> looprpc.LiquidityParameters.EasyAssetParamsEntry
 	4,   // 28: looprpc.LiquidityParameters.loop_in_source:type_name -> looprpc.LoopInSource
 	1,   // 29: looprpc.LiquidityRule.swap_type:type_name -> looprpc.SwapType
 	5,   // 30: looprpc.LiquidityRule.type:type_name -> looprpc.LiquidityRuleType
-	47,  // 31: looprpc.SetLiquidityParamsRequest.parameters:type_name -> looprpc.LiquidityParameters
+	49,  // 31: looprpc.SetLiquidityParamsRequest.parameters:type_name -> looprpc.LiquidityParameters
 	6,   // 32: looprpc.Disqualified.reason:type_name -> looprpc.AutoReason
 	16,  // 33: looprpc.SuggestSwapsResponse.loop_out:type_name -> looprpc.LoopOutRequest
 	17,  // 34: looprpc.SuggestSwapsResponse.loop_in:type_name -> looprpc.LoopInRequest
-	87,  // 35: looprpc.SuggestSwapsResponse.static_loop_in:type_name -> looprpc.StaticAddressLoopInRequest
-	53,  // 36: looprpc.SuggestSwapsResponse.disqualified:type_name -> looprpc.Disqualified
+	89,  // 35: looprpc.SuggestSwapsResponse.static_loop_in:type_name -> looprpc.StaticAddressLoopInRequest
+	55,  // 36: looprpc.SuggestSwapsResponse.disqualified:type_name -> looprpc.Disqualified
 	6,   // 37: looprpc.SuggestSwapsResponse.easy_autoloop_reason:type_name -> looprpc.AutoReason
-	59,  // 38: looprpc.ListReservationsResponse.reservations:type_name -> looprpc.ClientReservation
-	66,  // 39: looprpc.ListInstantOutsResponse.swaps:type_name -> looprpc.InstantOut
-	73,  // 40: looprpc.ListUnspentDepositsResponse.utxos:type_name -> looprpc.Utxo
-	101, // 41: looprpc.WithdrawDepositsRequest.outpoints:type_name -> lnrpc.OutPoint
+	61,  // 38: looprpc.ListReservationsResponse.reservations:type_name -> looprpc.ClientReservation
+	68,  // 39: looprpc.ListInstantOutsResponse.swaps:type_name -> looprpc.InstantOut
+	75,  // 40: looprpc.ListUnspentDepositsResponse.utxos:type_name -> looprpc.Utxo
+	103, // 41: looprpc.WithdrawDepositsRequest.outpoints:type_name -> lnrpc.OutPoint
 	7,   // 42: looprpc.ListStaticAddressDepositsRequest.state_filter:type_name -> looprpc.DepositState
-	84,  // 43: looprpc.ListStaticAddressDepositsResponse.filtered_deposits:type_name -> looprpc.Deposit
-	85,  // 44: looprpc.ListStaticAddressWithdrawalResponse.withdrawals:type_name -> looprpc.StaticAddressWithdrawal
-	86,  // 45: looprpc.ListStaticAddressSwapsResponse.swaps:type_name -> looprpc.StaticAddressLoopInSwap
+	86,  // 43: looprpc.ListStaticAddressDepositsResponse.filtered_deposits:type_name -> looprpc.Deposit
+	87,  // 44: looprpc.ListStaticAddressWithdrawalResponse.withdrawals:type_name -> looprpc.StaticAddressWithdrawal
+	88,  // 45: looprpc.ListStaticAddressSwapsResponse.swaps:type_name -> looprpc.StaticAddressLoopInSwap
 	7,   // 46: looprpc.Deposit.state:type_name -> looprpc.DepositState
 	8,   // 47: looprpc.Deposit.cost_onchain_status:type_name -> looprpc.OnchainCostStatus
-	84,  // 48: looprpc.StaticAddressWithdrawal.deposits:type_name -> looprpc.Deposit
+	86,  // 48: looprpc.StaticAddressWithdrawal.deposits:type_name -> looprpc.Deposit
 	9,   // 49: looprpc.StaticAddressLoopInSwap.state:type_name -> looprpc.StaticAddressLoopInSwapState
-	84,  // 50: looprpc.StaticAddressLoopInSwap.deposits:type_name -> looprpc.Deposit
+	86,  // 50: looprpc.StaticAddressLoopInSwap.deposits:type_name -> looprpc.Deposit
 	8,   // 51: looprpc.StaticAddressLoopInSwap.cost_onchain_status:type_name -> looprpc.OnchainCostStatus
-	100, // 52: looprpc.StaticAddressLoopInRequest.route_hints:type_name -> looprpc.RouteHint
-	84,  // 53: looprpc.StaticAddressLoopInResponse.used_deposits:type_name -> looprpc.Deposit
-	91,  // 54: looprpc.AssetRfqInfo.prepay_asset_rate:type_name -> looprpc.FixedPoint
-	91,  // 55: looprpc.AssetRfqInfo.swap_asset_rate:type_name -> looprpc.FixedPoint
+	102, // 52: looprpc.StaticAddressLoopInRequest.route_hints:type_name -> looprpc.RouteHint
+	86,  // 53: looprpc.StaticAddressLoopInResponse.used_deposits:type_name -> looprpc.Deposit
+	93,  // 54: looprpc.AssetRfqInfo.prepay_asset_rate:type_name -> looprpc.FixedPoint
+	93,  // 55: looprpc.AssetRfqInfo.swap_asset_rate:type_name -> looprpc.FixedPoint
 	7,   // 56: looprpc.ListStaticAddressesRequest.state_filter:type_name -> looprpc.DepositState
 	10,  // 57: looprpc.StaticAddressInfo.type:type_name -> looprpc.StaticAddressType
-	84,  // 58: looprpc.StaticAddressInfo.deposits:type_name -> looprpc.Deposit
-	96,  // 59: looprpc.ListStaticAddressesResponse.addresses:type_name -> looprpc.StaticAddressInfo
-	48,  // 60: looprpc.LiquidityParameters.EasyAssetParamsEntry.value:type_name -> looprpc.EasyAssetAutoloopParams
+	86,  // 58: looprpc.StaticAddressInfo.deposits:type_name -> looprpc.Deposit
+	98,  // 59: looprpc.ListStaticAddressesResponse.addresses:type_name -> looprpc.StaticAddressInfo
+	50,  // 60: looprpc.LiquidityParameters.EasyAssetParamsEntry.value:type_name -> looprpc.EasyAssetAutoloopParams
 	16,  // 61: looprpc.SwapClient.LoopOut:input_type -> looprpc.LoopOutRequest
 	17,  // 62: looprpc.SwapClient.LoopIn:input_type -> looprpc.LoopInRequest
 	19,  // 63: looprpc.SwapClient.Monitor:input_type -> looprpc.MonitorRequest
 	21,  // 64: looprpc.SwapClient.ListSwaps:input_type -> looprpc.ListSwapsRequest
-	24,  // 65: looprpc.SwapClient.SweepHtlc:input_type -> looprpc.SweepHtlcRequest
-	29,  // 66: looprpc.SwapClient.SwapInfo:input_type -> looprpc.SwapInfoRequest
-	55,  // 67: looprpc.SwapClient.AbandonSwap:input_type -> looprpc.AbandonSwapRequest
-	30,  // 68: looprpc.SwapClient.LoopOutTerms:input_type -> looprpc.TermsRequest
-	33,  // 69: looprpc.SwapClient.LoopOutQuote:input_type -> looprpc.QuoteRequest
-	30,  // 70: looprpc.SwapClient.GetLoopInTerms:input_type -> looprpc.TermsRequest
-	33,  // 71: looprpc.SwapClient.GetLoopInQuote:input_type -> looprpc.QuoteRequest
-	36,  // 72: looprpc.SwapClient.Probe:input_type -> looprpc.ProbeRequest
-	38,  // 73: looprpc.SwapClient.GetL402Tokens:input_type -> looprpc.TokensRequest
-	38,  // 74: looprpc.SwapClient.GetLsatTokens:input_type -> looprpc.TokensRequest
-	40,  // 75: looprpc.SwapClient.FetchL402Token:input_type -> looprpc.FetchL402TokenRequest
-	44,  // 76: looprpc.SwapClient.GetInfo:input_type -> looprpc.GetInfoRequest
+	26,  // 65: looprpc.SwapClient.SweepHtlc:input_type -> looprpc.SweepHtlcRequest
+	31,  // 66: looprpc.SwapClient.SwapInfo:input_type -> looprpc.SwapInfoRequest
+	57,  // 67: looprpc.SwapClient.AbandonSwap:input_type -> looprpc.AbandonSwapRequest
+	32,  // 68: looprpc.SwapClient.LoopOutTerms:input_type -> looprpc.TermsRequest
+	35,  // 69: looprpc.SwapClient.LoopOutQuote:input_type -> looprpc.QuoteRequest
+	32,  // 70: looprpc.SwapClient.GetLoopInTerms:input_type -> looprpc.TermsRequest
+	35,  // 71: looprpc.SwapClient.GetLoopInQuote:input_type -> looprpc.QuoteRequest
+	38,  // 72: looprpc.SwapClient.Probe:input_type -> looprpc.ProbeRequest
+	40,  // 73: looprpc.SwapClient.GetL402Tokens:input_type -> looprpc.TokensRequest
+	40,  // 74: looprpc.SwapClient.GetLsatTokens:input_type -> looprpc.TokensRequest
+	42,  // 75: looprpc.SwapClient.FetchL402Token:input_type -> looprpc.FetchL402TokenRequest
+	46,  // 76: looprpc.SwapClient.GetInfo:input_type -> looprpc.GetInfoRequest
 	14,  // 77: looprpc.SwapClient.StopDaemon:input_type -> looprpc.StopDaemonRequest
-	46,  // 78: looprpc.SwapClient.GetLiquidityParams:input_type -> looprpc.GetLiquidityParamsRequest
-	50,  // 79: looprpc.SwapClient.SetLiquidityParams:input_type -> looprpc.SetLiquidityParamsRequest
-	52,  // 80: looprpc.SwapClient.SuggestSwaps:input_type -> looprpc.SuggestSwapsRequest
-	57,  // 81: looprpc.SwapClient.ListReservations:input_type -> looprpc.ListReservationsRequest
-	60,  // 82: looprpc.SwapClient.InstantOut:input_type -> looprpc.InstantOutRequest
-	62,  // 83: looprpc.SwapClient.InstantOutQuote:input_type -> looprpc.InstantOutQuoteRequest
-	64,  // 84: looprpc.SwapClient.ListInstantOuts:input_type -> looprpc.ListInstantOutsRequest
-	67,  // 85: looprpc.SwapClient.NewStaticAddress:input_type -> looprpc.NewStaticAddressRequest
-	69,  // 86: looprpc.SwapClient.UpdateStaticAddressLabel:input_type -> looprpc.UpdateStaticAddressLabelRequest
-	71,  // 87: looprpc.SwapClient.ListUnspentDeposits:input_type -> looprpc.ListUnspentDepositsRequest
-	74,  // 88: looprpc.SwapClient.WithdrawDeposits:input_type -> looprpc.WithdrawDepositsRequest
-	76,  // 89: looprpc.SwapClient.ListStaticAddressDeposits:input_type -> looprpc.ListStaticAddressDepositsRequest
-	78,  // 90: looprpc.SwapClient.ListStaticAddressWithdrawals:input_type -> looprpc.ListStaticAddressWithdrawalRequest
-	80,  // 91: looprpc.SwapClient.ListStaticAddressSwaps:input_type -> looprpc.ListStaticAddressSwapsRequest
-	82,  // 92: looprpc.SwapClient.GetStaticAddressSummary:input_type -> looprpc.StaticAddressSummaryRequest
-	87,  // 93: looprpc.SwapClient.StaticAddressLoopIn:input_type -> looprpc.StaticAddressLoopInRequest
+	48,  // 78: looprpc.SwapClient.GetLiquidityParams:input_type -> looprpc.GetLiquidityParamsRequest
+	52,  // 79: looprpc.SwapClient.SetLiquidityParams:input_type -> looprpc.SetLiquidityParamsRequest
+	54,  // 80: looprpc.SwapClient.SuggestSwaps:input_type -> looprpc.SuggestSwapsRequest
+	59,  // 81: looprpc.SwapClient.ListReservations:input_type -> looprpc.ListReservationsRequest
+	62,  // 82: looprpc.SwapClient.InstantOut:input_type -> looprpc.InstantOutRequest
+	64,  // 83: looprpc.SwapClient.InstantOutQuote:input_type -> looprpc.InstantOutQuoteRequest
+	66,  // 84: looprpc.SwapClient.ListInstantOuts:input_type -> looprpc.ListInstantOutsRequest
+	69,  // 85: looprpc.SwapClient.NewStaticAddress:input_type -> looprpc.NewStaticAddressRequest
+	71,  // 86: looprpc.SwapClient.UpdateStaticAddressLabel:input_type -> looprpc.UpdateStaticAddressLabelRequest
+	73,  // 87: looprpc.SwapClient.ListUnspentDeposits:input_type -> looprpc.ListUnspentDepositsRequest
+	76,  // 88: looprpc.SwapClient.WithdrawDeposits:input_type -> looprpc.WithdrawDepositsRequest
+	78,  // 89: looprpc.SwapClient.ListStaticAddressDeposits:input_type -> looprpc.ListStaticAddressDepositsRequest
+	80,  // 90: looprpc.SwapClient.ListStaticAddressWithdrawals:input_type -> looprpc.ListStaticAddressWithdrawalRequest
+	82,  // 91: looprpc.SwapClient.ListStaticAddressSwaps:input_type -> looprpc.ListStaticAddressSwapsRequest
+	84,  // 92: looprpc.SwapClient.GetStaticAddressSummary:input_type -> looprpc.StaticAddressSummaryRequest
+	89,  // 93: looprpc.SwapClient.StaticAddressLoopIn:input_type -> looprpc.StaticAddressLoopInRequest
 	12,  // 94: looprpc.SwapClient.StaticOpenChannel:input_type -> looprpc.StaticOpenChannelRequest
-	95,  // 95: looprpc.SwapClient.ListStaticAddresses:input_type -> looprpc.ListStaticAddressesRequest
-	18,  // 96: looprpc.SwapClient.LoopOut:output_type -> looprpc.SwapResponse
-	18,  // 97: looprpc.SwapClient.LoopIn:output_type -> looprpc.SwapResponse
-	20,  // 98: looprpc.SwapClient.Monitor:output_type -> looprpc.SwapStatus
-	23,  // 99: looprpc.SwapClient.ListSwaps:output_type -> looprpc.ListSwapsResponse
-	25,  // 100: looprpc.SwapClient.SweepHtlc:output_type -> looprpc.SweepHtlcResponse
-	20,  // 101: looprpc.SwapClient.SwapInfo:output_type -> looprpc.SwapStatus
-	56,  // 102: looprpc.SwapClient.AbandonSwap:output_type -> looprpc.AbandonSwapResponse
-	32,  // 103: looprpc.SwapClient.LoopOutTerms:output_type -> looprpc.OutTermsResponse
-	35,  // 104: looprpc.SwapClient.LoopOutQuote:output_type -> looprpc.OutQuoteResponse
-	31,  // 105: looprpc.SwapClient.GetLoopInTerms:output_type -> looprpc.InTermsResponse
-	34,  // 106: looprpc.SwapClient.GetLoopInQuote:output_type -> looprpc.InQuoteResponse
-	37,  // 107: looprpc.SwapClient.Probe:output_type -> looprpc.ProbeResponse
-	39,  // 108: looprpc.SwapClient.GetL402Tokens:output_type -> looprpc.TokensResponse
-	39,  // 109: looprpc.SwapClient.GetLsatTokens:output_type -> looprpc.TokensResponse
-	41,  // 110: looprpc.SwapClient.FetchL402Token:output_type -> looprpc.FetchL402TokenResponse
-	45,  // 111: looprpc.SwapClient.GetInfo:output_type -> looprpc.GetInfoResponse
-	15,  // 112: looprpc.SwapClient.StopDaemon:output_type -> looprpc.StopDaemonResponse
-	47,  // 113: looprpc.SwapClient.GetLiquidityParams:output_type -> looprpc.LiquidityParameters
-	51,  // 114: looprpc.SwapClient.SetLiquidityParams:output_type -> looprpc.SetLiquidityParamsResponse
-	54,  // 115: looprpc.SwapClient.SuggestSwaps:output_type -> looprpc.SuggestSwapsResponse
-	58,  // 116: looprpc.SwapClient.ListReservations:output_type -> looprpc.ListReservationsResponse
-	61,  // 117: looprpc.SwapClient.InstantOut:output_type -> looprpc.InstantOutResponse
-	63,  // 118: looprpc.SwapClient.InstantOutQuote:output_type -> looprpc.InstantOutQuoteResponse
-	65,  // 119: looprpc.SwapClient.ListInstantOuts:output_type -> looprpc.ListInstantOutsResponse
-	68,  // 120: looprpc.SwapClient.NewStaticAddress:output_type -> looprpc.NewStaticAddressResponse
-	70,  // 121: looprpc.SwapClient.UpdateStaticAddressLabel:output_type -> looprpc.UpdateStaticAddressLabelResponse
-	72,  // 122: looprpc.SwapClient.ListUnspentDeposits:output_type -> looprpc.ListUnspentDepositsResponse
-	75,  // 123: looprpc.SwapClient.WithdrawDeposits:output_type -> looprpc.WithdrawDepositsResponse
-	77,  // 124: looprpc.SwapClient.ListStaticAddressDeposits:output_type -> looprpc.ListStaticAddressDepositsResponse
-	79,  // 125: looprpc.SwapClient.ListStaticAddressWithdrawals:output_type -> looprpc.ListStaticAddressWithdrawalResponse
-	81,  // 126: looprpc.SwapClient.ListStaticAddressSwaps:output_type -> looprpc.ListStaticAddressSwapsResponse
-	83,  // 127: looprpc.SwapClient.GetStaticAddressSummary:output_type -> looprpc.StaticAddressSummaryResponse
-	88,  // 128: looprpc.SwapClient.StaticAddressLoopIn:output_type -> looprpc.StaticAddressLoopInResponse
-	13,  // 129: looprpc.SwapClient.StaticOpenChannel:output_type -> looprpc.StaticOpenChannelResponse
-	97,  // 130: looprpc.SwapClient.ListStaticAddresses:output_type -> looprpc.ListStaticAddressesResponse
-	96,  // [96:131] is the sub-list for method output_type
-	61,  // [61:96] is the sub-list for method input_type
+	97,  // 95: looprpc.SwapClient.ListStaticAddresses:input_type -> looprpc.ListStaticAddressesRequest
+	25,  // 96: looprpc.SwapClient.ScreenLoopOutHtlcs:input_type -> looprpc.HtlcScreeningResponse
+	18,  // 97: looprpc.SwapClient.LoopOut:output_type -> looprpc.SwapResponse
+	18,  // 98: looprpc.SwapClient.LoopIn:output_type -> looprpc.SwapResponse
+	20,  // 99: looprpc.SwapClient.Monitor:output_type -> looprpc.SwapStatus
+	23,  // 100: looprpc.SwapClient.ListSwaps:output_type -> looprpc.ListSwapsResponse
+	27,  // 101: looprpc.SwapClient.SweepHtlc:output_type -> looprpc.SweepHtlcResponse
+	20,  // 102: looprpc.SwapClient.SwapInfo:output_type -> looprpc.SwapStatus
+	58,  // 103: looprpc.SwapClient.AbandonSwap:output_type -> looprpc.AbandonSwapResponse
+	34,  // 104: looprpc.SwapClient.LoopOutTerms:output_type -> looprpc.OutTermsResponse
+	37,  // 105: looprpc.SwapClient.LoopOutQuote:output_type -> looprpc.OutQuoteResponse
+	33,  // 106: looprpc.SwapClient.GetLoopInTerms:output_type -> looprpc.InTermsResponse
+	36,  // 107: looprpc.SwapClient.GetLoopInQuote:output_type -> looprpc.InQuoteResponse
+	39,  // 108: looprpc.SwapClient.Probe:output_type -> looprpc.ProbeResponse
+	41,  // 109: looprpc.SwapClient.GetL402Tokens:output_type -> looprpc.TokensResponse
+	41,  // 110: looprpc.SwapClient.GetLsatTokens:output_type -> looprpc.TokensResponse
+	43,  // 111: looprpc.SwapClient.FetchL402Token:output_type -> looprpc.FetchL402TokenResponse
+	47,  // 112: looprpc.SwapClient.GetInfo:output_type -> looprpc.GetInfoResponse
+	15,  // 113: looprpc.SwapClient.StopDaemon:output_type -> looprpc.StopDaemonResponse
+	49,  // 114: looprpc.SwapClient.GetLiquidityParams:output_type -> looprpc.LiquidityParameters
+	53,  // 115: looprpc.SwapClient.SetLiquidityParams:output_type -> looprpc.SetLiquidityParamsResponse
+	56,  // 116: looprpc.SwapClient.SuggestSwaps:output_type -> looprpc.SuggestSwapsResponse
+	60,  // 117: looprpc.SwapClient.ListReservations:output_type -> looprpc.ListReservationsResponse
+	63,  // 118: looprpc.SwapClient.InstantOut:output_type -> looprpc.InstantOutResponse
+	65,  // 119: looprpc.SwapClient.InstantOutQuote:output_type -> looprpc.InstantOutQuoteResponse
+	67,  // 120: looprpc.SwapClient.ListInstantOuts:output_type -> looprpc.ListInstantOutsResponse
+	70,  // 121: looprpc.SwapClient.NewStaticAddress:output_type -> looprpc.NewStaticAddressResponse
+	72,  // 122: looprpc.SwapClient.UpdateStaticAddressLabel:output_type -> looprpc.UpdateStaticAddressLabelResponse
+	74,  // 123: looprpc.SwapClient.ListUnspentDeposits:output_type -> looprpc.ListUnspentDepositsResponse
+	77,  // 124: looprpc.SwapClient.WithdrawDeposits:output_type -> looprpc.WithdrawDepositsResponse
+	79,  // 125: looprpc.SwapClient.ListStaticAddressDeposits:output_type -> looprpc.ListStaticAddressDepositsResponse
+	81,  // 126: looprpc.SwapClient.ListStaticAddressWithdrawals:output_type -> looprpc.ListStaticAddressWithdrawalResponse
+	83,  // 127: looprpc.SwapClient.ListStaticAddressSwaps:output_type -> looprpc.ListStaticAddressSwapsResponse
+	85,  // 128: looprpc.SwapClient.GetStaticAddressSummary:output_type -> looprpc.StaticAddressSummaryResponse
+	90,  // 129: looprpc.SwapClient.StaticAddressLoopIn:output_type -> looprpc.StaticAddressLoopInResponse
+	13,  // 130: looprpc.SwapClient.StaticOpenChannel:output_type -> looprpc.StaticOpenChannelResponse
+	99,  // 131: looprpc.SwapClient.ListStaticAddresses:output_type -> looprpc.ListStaticAddressesResponse
+	24,  // 132: looprpc.SwapClient.ScreenLoopOutHtlcs:output_type -> looprpc.HtlcScreeningRequest
+	97,  // [97:133] is the sub-list for method output_type
+	61,  // [61:97] is the sub-list for method input_type
 	61,  // [61:61] is the sub-list for extension type_name
 	61,  // [61:61] is the sub-list for extension extendee
 	0,   // [0:61] is the sub-list for field type_name
@@ -8788,12 +9043,12 @@ func file_client_proto_init() {
 	file_client_proto_msgTypes[8].OneofWrappers = []any{
 		(*SwapStatus_StaticLoopInState)(nil),
 	}
-	file_client_proto_msgTypes[13].OneofWrappers = []any{
+	file_client_proto_msgTypes[15].OneofWrappers = []any{
 		(*SweepHtlcResponse_NotRequested)(nil),
 		(*SweepHtlcResponse_Published)(nil),
 		(*SweepHtlcResponse_Failed)(nil),
 	}
-	file_client_proto_msgTypes[48].OneofWrappers = []any{
+	file_client_proto_msgTypes[50].OneofWrappers = []any{
 		(*InstantOutRequest_MaxSwapFeeSat)(nil),
 	}
 	type x struct{}
@@ -8802,7 +9057,7 @@ func file_client_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_client_proto_rawDesc), len(file_client_proto_rawDesc)),
 			NumEnums:      12,
-			NumMessages:   87,
+			NumMessages:   89,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

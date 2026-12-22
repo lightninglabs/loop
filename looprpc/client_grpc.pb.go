@@ -159,6 +159,23 @@ type SwapClientClient interface {
 	//have never received a deposit. Each page reads a fresh database snapshot
 	//and orders addresses by ID.
 	ListStaticAddresses(ctx context.Context, in *ListStaticAddressesRequest, opts ...grpc.CallOption) (*ListStaticAddressesResponse, error)
+	//
+	//ScreenLoopOutHtlcs lets a screening service accept or reject the htlc of
+	//each loop out swap requested with htlc screening, before the client reveals
+	//the preimage. The client sends a request once the htlc has confirmed, and
+	//waits for a response that names the same swap hash and htlc outpoint until
+	//the request's deadline. A rejected htlc, or one without a response by the
+	//deadline, is never claimed: the client asks the server for a cooperative
+	//refund, or the server takes the htlc back after it times out. Either way
+	//the prepay is forfeited.
+	//
+	//Only one stream can be open at a time; a second one fails with
+	//AlreadyExists. The first response for an outpoint is final. Responses for
+	//unknown swaps or outpoints, repeated responses and responses after the
+	//deadline are ignored and logged. Requests still waiting for a response are
+	//sent again when a new stream opens, and a new htlc outpoint for the same
+	//swap, for example after a reorg, gets a new request.
+	ScreenLoopOutHtlcs(ctx context.Context, opts ...grpc.CallOption) (SwapClient_ScreenLoopOutHtlcsClient, error)
 }
 
 type swapClientClient struct {
@@ -507,6 +524,37 @@ func (c *swapClientClient) ListStaticAddresses(ctx context.Context, in *ListStat
 	return out, nil
 }
 
+func (c *swapClientClient) ScreenLoopOutHtlcs(ctx context.Context, opts ...grpc.CallOption) (SwapClient_ScreenLoopOutHtlcsClient, error) {
+	stream, err := c.cc.NewStream(ctx, &SwapClient_ServiceDesc.Streams[1], "/looprpc.SwapClient/ScreenLoopOutHtlcs", opts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &swapClientScreenLoopOutHtlcsClient{stream}
+	return x, nil
+}
+
+type SwapClient_ScreenLoopOutHtlcsClient interface {
+	Send(*HtlcScreeningResponse) error
+	Recv() (*HtlcScreeningRequest, error)
+	grpc.ClientStream
+}
+
+type swapClientScreenLoopOutHtlcsClient struct {
+	grpc.ClientStream
+}
+
+func (x *swapClientScreenLoopOutHtlcsClient) Send(m *HtlcScreeningResponse) error {
+	return x.ClientStream.SendMsg(m)
+}
+
+func (x *swapClientScreenLoopOutHtlcsClient) Recv() (*HtlcScreeningRequest, error) {
+	m := new(HtlcScreeningRequest)
+	if err := x.ClientStream.RecvMsg(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
 // SwapClientServer is the server API for SwapClient service.
 // All implementations must embed UnimplementedSwapClientServer
 // for forward compatibility
@@ -652,6 +700,23 @@ type SwapClientServer interface {
 	//have never received a deposit. Each page reads a fresh database snapshot
 	//and orders addresses by ID.
 	ListStaticAddresses(context.Context, *ListStaticAddressesRequest) (*ListStaticAddressesResponse, error)
+	//
+	//ScreenLoopOutHtlcs lets a screening service accept or reject the htlc of
+	//each loop out swap requested with htlc screening, before the client reveals
+	//the preimage. The client sends a request once the htlc has confirmed, and
+	//waits for a response that names the same swap hash and htlc outpoint until
+	//the request's deadline. A rejected htlc, or one without a response by the
+	//deadline, is never claimed: the client asks the server for a cooperative
+	//refund, or the server takes the htlc back after it times out. Either way
+	//the prepay is forfeited.
+	//
+	//Only one stream can be open at a time; a second one fails with
+	//AlreadyExists. The first response for an outpoint is final. Responses for
+	//unknown swaps or outpoints, repeated responses and responses after the
+	//deadline are ignored and logged. Requests still waiting for a response are
+	//sent again when a new stream opens, and a new htlc outpoint for the same
+	//swap, for example after a reorg, gets a new request.
+	ScreenLoopOutHtlcs(SwapClient_ScreenLoopOutHtlcsServer) error
 	mustEmbedUnimplementedSwapClientServer()
 }
 
@@ -763,6 +828,9 @@ func (UnimplementedSwapClientServer) StaticOpenChannel(context.Context, *StaticO
 }
 func (UnimplementedSwapClientServer) ListStaticAddresses(context.Context, *ListStaticAddressesRequest) (*ListStaticAddressesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListStaticAddresses not implemented")
+}
+func (UnimplementedSwapClientServer) ScreenLoopOutHtlcs(SwapClient_ScreenLoopOutHtlcsServer) error {
+	return status.Errorf(codes.Unimplemented, "method ScreenLoopOutHtlcs not implemented")
 }
 func (UnimplementedSwapClientServer) mustEmbedUnimplementedSwapClientServer() {}
 
@@ -1410,6 +1478,32 @@ func _SwapClient_ListStaticAddresses_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SwapClient_ScreenLoopOutHtlcs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(SwapClientServer).ScreenLoopOutHtlcs(&swapClientScreenLoopOutHtlcsServer{stream})
+}
+
+type SwapClient_ScreenLoopOutHtlcsServer interface {
+	Send(*HtlcScreeningRequest) error
+	Recv() (*HtlcScreeningResponse, error)
+	grpc.ServerStream
+}
+
+type swapClientScreenLoopOutHtlcsServer struct {
+	grpc.ServerStream
+}
+
+func (x *swapClientScreenLoopOutHtlcsServer) Send(m *HtlcScreeningRequest) error {
+	return x.ServerStream.SendMsg(m)
+}
+
+func (x *swapClientScreenLoopOutHtlcsServer) Recv() (*HtlcScreeningResponse, error) {
+	m := new(HtlcScreeningResponse)
+	if err := x.ServerStream.RecvMsg(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
 // SwapClient_ServiceDesc is the grpc.ServiceDesc for SwapClient service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1559,6 +1653,12 @@ var SwapClient_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "Monitor",
 			Handler:       _SwapClient_Monitor_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "ScreenLoopOutHtlcs",
+			Handler:       _SwapClient_ScreenLoopOutHtlcs_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "client.proto",

@@ -41,7 +41,8 @@
           "deposit_outpoints": [],
           "asset_info": null,
           "auto_select_deposits": false,
-          "fast": false
+          "fast": false,
+          "htlc_screening": false
         }
       }
     },
@@ -93,7 +94,8 @@
           "reservation_ids": [],
           "payment_timeout": 30,
           "asset_info": null,
-          "asset_rfq_info": null
+          "asset_rfq_info": null,
+          "htlc_screening": false
         }
       }
     },

@@ -121,6 +121,23 @@ func TestInstantOutRequiresMaxSwapFee(t *testing.T) {
 	require.ErrorContains(t, err, "maximum swap fee must be specified")
 }
 
+// TestLoopOutRejectsHtlcScreening checks that loop out requests and quotes
+// that ask for htlc screening fail before any swap or quote is set up, since
+// the client cannot screen htlcs yet.
+func TestLoopOutRejectsHtlcScreening(t *testing.T) {
+	server := &swapClientServer{}
+
+	_, err := server.LoopOut(t.Context(), &looprpc.LoopOutRequest{
+		HtlcScreening: true,
+	})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+
+	_, err = server.LoopOutQuote(t.Context(), &looprpc.QuoteRequest{
+		HtlcScreening: true,
+	})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+}
+
 // TestValidateConfTarget tests all failure and success cases for our conf
 // target validation function, including the case where we replace a zero
 // target with the default provided.

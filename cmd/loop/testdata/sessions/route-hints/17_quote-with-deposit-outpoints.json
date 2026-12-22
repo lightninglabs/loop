@@ -97,7 +97,8 @@
           ],
           "asset_info": null,
           "auto_select_deposits": false,
-          "fast": false
+          "fast": false,
+          "htlc_screening": false
         }
       }
     },
