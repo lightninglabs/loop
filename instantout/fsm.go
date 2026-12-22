@@ -129,6 +129,11 @@ var (
 	// transaction is published.
 	OnHtlcPublished = fsm.EventType("OnHtlcPublished")
 
+	// OnUnknownSpend is the event that is triggered when a reservation
+	// outpoint is spent by a transaction that is neither our sweepless
+	// sweep nor the htlc transaction.
+	OnUnknownSpend = fsm.EventType("OnUnknownSpend")
+
 	// OnHtlcSweepPublished is the event that is triggered when the htlc
 	// sweep is published.
 	OnHtlcSweepPublished = fsm.EventType("OnHtlcSweepPublished")
@@ -270,8 +275,9 @@ func (f *FSM) GetV1ReservationStates() fsm.States {
 		WaitForSweeplessSweepConfirmed: fsm.State{
 			Transitions: fsm.Transitions{
 				OnSweeplessSweepConfirmed: FinishedSweeplessSweep,
+				OnHtlcPublished:           PublishHtlcSweep,
+				OnUnknownSpend:            Failed,
 				OnRecover:                 WaitForSweeplessSweepConfirmed,
-				fsm.OnError:               PublishHtlc,
 			},
 			Action: f.WaitForSweeplessSweepConfirmedAction,
 		},
