@@ -169,6 +169,9 @@ type FixedSizeSlice[T any] struct {
 
 // NewFixedSizeSlice initializes a new FixedSlice with a given maximum length.
 func NewFixedSizeSlice[T any](maxLen int) *FixedSizeSlice[T] {
+	if maxLen < 0 {
+		maxLen = 0
+	}
 	return &FixedSizeSlice[T]{
 		data:   make([]T, 0, maxLen),
 		maxLen: maxLen,
@@ -181,9 +184,15 @@ func (fs *FixedSizeSlice[T]) Add(element T) {
 	fs.Lock()
 	defer fs.Unlock()
 
+	if fs.maxLen <= 0 {
+		return
+	}
+
 	if len(fs.data) == fs.maxLen {
-		// Remove the first element
-		fs.data = fs.data[1:]
+		// Shift elements left in place to avoid reslicing/reallocating.
+		copy(fs.data, fs.data[1:])
+		fs.data[len(fs.data)-1] = element
+		return
 	}
 	// Add the new element
 	fs.data = append(fs.data, element)
