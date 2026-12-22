@@ -4,11 +4,28 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 
 #### New Features
 
+* Use `loop asset reservation discoverassets` to list the server's
+  reservation assets before requesting a quote.
+
 * Autoloop can wait for more than one confirmation of a Loop Out HTLC before
   it reveals the preimage, like `loop out --htlc_confs` for manual swaps. Set
   it with `loop setparams --loopout_htlc_confs` or the
   `loop_out_htlc_confirmations` liquidity parameter, from 1 to 6
   confirmations. The default stays at 1 confirmation.
+
+* Experimental clients can quote and purchase an on-chain asset reservation,
+  verify its funding proof against the agreed CSV contract, and resume a
+  pending purchase after restarting. Buyers can request an exact issuance or
+  a fungible asset group and verify both quoted issuances before payment.
+  Exact-ID purchases require the issuance in the buyer's local tapd before
+  approval. A synced buyer can verify delivery with read-only access.
+  A reorg that invalidates a delivered proof withdraws its readiness and
+  advertised deadlines. Delivery must precede the execution cutoff, and a
+  reservation expires once the cutoff is reached. On mainnet the client
+  rejects quotes whose CSV delay, confirmation depth, execution margin or
+  usable window falls below a fixed minimum. Probe and prepay prices are
+  approved with the quote; each invoice is checked against its own receiving
+  RFQ.
 
 * Share asset deposit, reservation and CSV/CLTV HTLC contracts through
   `swapkit`, with transfer, signing, proof and recovery helpers backed by
@@ -52,5 +69,8 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweeping the swap.
 
 #### Maintenance
+
+* Keep reservation quote and invoice checks in the client library; move
+  incoming Lightning receipt validation to its server consumers.
 
 #### Contributors (Alphabetical Order)
