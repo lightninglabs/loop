@@ -4,8 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io/fs"
+	"net"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,8 +22,6 @@ import (
 )
 
 const (
-	dsnTemplate = "postgres://%v:%v@%v:%d/%v?sslmode=%v"
-
 	// defaultMaxConns is the maximum number of open connections to the
 	// database server if no limit is configured. lnd and tapd use the same
 	// default.
@@ -60,8 +62,34 @@ func (s *PostgresConfig) DSN(hidePassword bool) string {
 		password = "****"
 	}
 
-	return fmt.Sprintf(dsnTemplate, s.User, password, s.Host, s.Port,
-		s.DBName, sslMode)
+	// Only a bare IPv6 address needs brackets. Keep any other host as is,
+	// including an already bracketed address or a list of hosts.
+	port := strconv.Itoa(s.Port)
+	host := s.Host + ":" + port
+	if addr, err := netip.ParseAddr(s.Host); err == nil && addr.Is6() {
+		host = net.JoinHostPort(s.Host, port)
+	}
+
+	// Build the DSN as a URL so that characters with a special meaning in
+	// URLs, such as '/', '@' or '#' in the password, are escaped.
+	const scheme = "postgres"
+	dsn := url.URL{
+		Scheme:   scheme,
+		User:     url.UserPassword(s.User, password),
+		Host:     host,
+		Path:     "/" + s.DBName,
+		RawQuery: url.Values{"sslmode": {sslMode}}.Encode(),
+	}
+
+	// The placeholder must show up as is in the logs, so add it after the
+	// DSN is escaped. The username is escaped, so the first '@' ends it.
+	if hidePassword {
+		dsn.User = url.User(s.User)
+
+		return strings.Replace(dsn.String(), "@", ":"+password+"@", 1)
+	}
+
+	return dsn.String()
 }
 
 // PostgresStore is a database store implementation that uses a Postgres
