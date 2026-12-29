@@ -388,9 +388,10 @@ var setParamsCommand = &cli.Command{
 		},
 		&cli.StringFlag{
 			Name: "asset_id",
-			Usage: "If set to a valid asset ID, the easyautoloop " +
-				"and localbalancesat flags will be set for the " +
-				"specified asset.",
+			Usage: "the ID of the asset that " +
+				"--asset_easyautoloop and " +
+				"--asset_localbalance apply to, must be " +
+				"used with at least one of them",
 		},
 		&cli.Uint64Flag{
 			Name: "asset_localbalance",
@@ -418,6 +419,15 @@ func setParams(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("unexpected argument %q, use --flag=value "+
 			"to set the value of a boolean flag",
 			cmd.Args().First())
+	}
+
+	// The asset ID only selects the asset that the other asset flags apply
+	// to. Without them it would add an entry with empty parameters.
+	if cmd.IsSet("asset_id") && !cmd.IsSet("asset_easyautoloop") &&
+		!cmd.IsSet("asset_localbalance") {
+
+		return fmt.Errorf("asset_id must be used with " +
+			"asset_easyautoloop or asset_localbalance")
 	}
 
 	client, cleanup, err := getClient(cmd)

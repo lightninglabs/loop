@@ -284,7 +284,7 @@ update the parameters set for the liquidity manager
 \fB--asset_easyautoloop\fP: set to true to enable asset easy autoloop, which will automatically dispatch asset swaps in order to meet the target local balance.
 
 .PP
-\fB--asset_id\fP="": If set to a valid asset ID, the easyautoloop and localbalancesat flags will be set for the specified asset.
+\fB--asset_id\fP="": the ID of the asset that --asset_easyautoloop and --asset_localbalance apply to, must be used with at least one of them
 
 .PP
 \fB--asset_localbalance\fP="": the target size of total local balance in asset units, used by asset easy autoloop. (default: 0)

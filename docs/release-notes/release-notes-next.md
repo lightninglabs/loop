@@ -62,6 +62,9 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   turned autoloop on, because the `false` was ignored. Use `--autoloop=false`
   instead.
 
+* `loop setparams --asset_id` now fails without `--asset_easyautoloop` or
+  `--asset_localbalance`. Before, it could store an empty entry for the asset.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

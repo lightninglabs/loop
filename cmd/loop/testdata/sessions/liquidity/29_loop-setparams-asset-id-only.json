@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "args": [
+      "/home/user/bin/loop",
+      "setparams",
+      "--network",
+      "regtest",
+      "--fast=false",
+      "--asset_id",
+      "0100000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "env": {},
+    "version": "0.36.2-beta commit=v0.36.2-beta-30-gdd43cdd7f381d42303b4e4f4a2ea5428d0527fe9-dirty commit_hash=dd43cdd7f381d42303b4e4f4a2ea5428d0527fe9",
+    "run_error": "asset_id must be used with asset_easyautoloop or asset_localbalance",
+    "duration": 1044030,
+    "clock_start_unix": 1798577793
+  },
+  "events": [
+    {
+      "time_ms": 0,
+      "kind": "stderr",
+      "data": {
+        "lines": [
+          "[loop] asset_id must be used with asset_easyautoloop or asset_localbalance\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 1,
+      "kind": "exit",
+      "data": {
+        "run_error": "asset_id must be used with asset_easyautoloop or asset_localbalance"
+      }
+    }
+  ]
+}
