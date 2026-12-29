@@ -51,6 +51,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* A static address deposit that was first noticed while serving an RPC, such as
+  `loop static listunspent`, is now swept when it expires. Before, that didn't
+  happen until `loopd` was restarted.
+
 * `loopd` now locks its data directory with a `loopd.lock` file, so a second
   instance on the same directory and network, standalone or embedded in
   lightning-terminal, fails to start. The error names the directory and the PID
