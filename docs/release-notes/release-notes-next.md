@@ -51,6 +51,9 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* `loop setparams --fast=false` now turns fast swap publication off. Before, it
+  turned it on. `--fast` can now also be set without another flag.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

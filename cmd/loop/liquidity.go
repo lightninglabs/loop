@@ -683,7 +683,8 @@ func setParams(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if cmd.IsSet("fast") {
-		params.FastSwapPublication = true
+		params.FastSwapPublication = cmd.Bool("fast")
+		flagSet = true
 	}
 
 	if !flagSet {
