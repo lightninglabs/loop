@@ -412,6 +412,14 @@ var setParamsCommand = &cli.Command{
 }
 
 func setParams(ctx context.Context, cmd *cli.Command) error {
+	// A boolean flag takes its value only after "=". With a space, as in
+	// "--fast false", the flag is true and its value ends up here.
+	if cmd.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q, use --flag=value "+
+			"to set the value of a boolean flag",
+			cmd.Args().First())
+	}
+
 	client, cleanup, err := getClient(cmd)
 	if err != nil {
 		return err

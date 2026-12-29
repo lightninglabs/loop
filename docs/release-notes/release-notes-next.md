@@ -58,6 +58,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 * `loop setparams --easyatutoloop_includeallpeers=false` no longer clears the
   list of peers excluded from easy autoloop.
 
+* `loop setparams` now rejects positional arguments. Before, `--autoloop false`
+  turned autoloop on, because the `false` was ignored. Use `--autoloop=false`
+  instead.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
