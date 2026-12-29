@@ -950,7 +950,7 @@ func staticAddressLoopIn(ctx context.Context, cmd *cli.Command) error {
 	defer cleanup()
 
 	var (
-		isAllSelected              = cmd.IsSet("all")
+		isAllSelected              = cmd.Bool("all")
 		isUtxoSelected             = cmd.IsSet(staticAddressUtxoFlagName)
 		autoSelectDepositsForQuote bool
 		label                      = cmd.String(labelFlag.Name)

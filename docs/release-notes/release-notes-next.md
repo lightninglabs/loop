@@ -69,6 +69,8 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 
 * `loop static withdraw --all=false` no longer withdraws all deposits.
 
+* `loop static in --all=false` no longer selects all deposits.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
