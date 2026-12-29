@@ -398,13 +398,13 @@ var setParamsCommand = &cli.Command{
 		},
 		&cli.BoolFlag{
 			Name: "fast",
-			Usage: "if set new swaps are expected to be " +
+			Usage: "set to true to have new autoloop loop outs " +
 				"published immediately, paying a potentially " +
-				"higher fee. If not set the swap server " +
-				"might choose to wait up to 30 minutes " +
-				"before publishing swap HTLCs on-chain, to " +
-				"save on chain fees. Not setting this flag " +
-				"therefore might result in a lower swap fees",
+				"higher fee. Set to false to let the swap " +
+				"server wait up to 30 minutes before " +
+				"publishing swap HTLCs on-chain, which might " +
+				"result in lower swap fees. If the flag is " +
+				"not given, the current setting is kept",
 		},
 	},
 	Action: setParams,

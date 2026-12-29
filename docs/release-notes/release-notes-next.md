@@ -52,7 +52,8 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweeping the swap.
 
 * `loop setparams --fast=false` now turns fast swap publication off. Before, it
-  turned it on. `--fast` can now also be set without another flag.
+  turned it on if it was used with another flag. `--fast` and `--fast=false` can
+  now also be used without another flag.
 
 #### Maintenance
 
