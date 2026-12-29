@@ -375,9 +375,10 @@ var setParamsCommand = &cli.Command{
 		},
 		&cli.BoolFlag{
 			Name: "easyatutoloop_includeallpeers",
-			Usage: "include all peers back into easy autoloop by " +
-				"clearing the exclusion list. It cannot be " +
-				"combined with --easyautoloop_excludepeer",
+			Usage: "set to true to include all peers back into " +
+				"easy autoloop by clearing the exclusion " +
+				"list. If true, it cannot be combined with " +
+				"--easyautoloop_excludepeer",
 		},
 		&cli.BoolFlag{
 			Name: "asset_easyautoloop",
@@ -631,7 +632,7 @@ func setParams(ctx context.Context, cmd *cli.Command) error {
 
 	// If easyatutoloop_includeallpeers is set, clear the entire exclusion
 	// list.
-	if cmd.IsSet("easyatutoloop_includeallpeers") {
+	if cmd.Bool("easyatutoloop_includeallpeers") {
 		if cmd.IsSet("easyautoloop_excludepeer") {
 			return fmt.Errorf("easyatutoloop_includeallpeers " +
 				"cannot be used with " +

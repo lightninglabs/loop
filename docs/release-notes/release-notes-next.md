@@ -55,6 +55,9 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   turned it on if it was used with another flag. `--fast` and `--fast=false` can
   now also be used without another flag.
 
+* `loop setparams --easyatutoloop_includeallpeers=false` no longer clears the
+  list of peers excluded from easy autoloop.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
