@@ -65,6 +65,8 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 * `loop setparams --asset_id` now fails without `--asset_easyautoloop` or
   `--asset_localbalance`. Before, it could store an empty entry for the asset.
 
+* `loop setrule --clear=false` no longer removes the rule of the channel or peer.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

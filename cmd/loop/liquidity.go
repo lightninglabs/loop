@@ -146,7 +146,7 @@ func setRule(ctx context.Context, cmd *cli.Command) error {
 	// If we want to clear the rule for this channel, check that we had a
 	// rule set in the first place, and set our parameters to the current
 	// set excluding the channel specified.
-	if cmd.IsSet("clear") {
+	if cmd.Bool("clear") {
 		if !ruleSet {
 			return fmt.Errorf("cannot clear channel: %v, no rule "+
 				"set at present", chanID)
