@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,6 +94,7 @@ func TestL402ClientInterceptorPaymentChallengeFallback(t *testing.T) {
 	fallbackCalled := make(chan struct{}, 1)
 	interceptor := &l402ClientInterceptor{
 		callTimeout: time.Minute,
+		stopCtx:     t.Context(),
 		loadPaidMacaroon: func() (*macaroon.Macaroon, bool, error) {
 			return paidMacaroon, true, nil
 		},
@@ -153,6 +155,7 @@ func TestL402ClientInterceptorCurrentTokenFallback(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fallbackCalled := false
 			interceptor := &l402ClientInterceptor{
+				stopCtx: t.Context(),
 				tokenStore: &staticL402Store{
 					token: testCase.token,
 					err:   testCase.tokenErr,
@@ -186,6 +189,56 @@ func TestL402ClientInterceptorCurrentTokenFallback(t *testing.T) {
 			require.True(t, fallbackCalled)
 		})
 	}
+}
+
+// TestL402ClientInterceptorStop verifies that stopping the client aborts a call
+// that may be paying for a token, waits for it, and doesn't let another one
+// start, even though the context of the caller is still active.
+func TestL402ClientInterceptorStop(t *testing.T) {
+	t.Parallel()
+
+	var (
+		calls, finished atomic.Int32
+		started         = make(chan struct{})
+		callErr         = make(chan error, 1)
+	)
+	interceptor := &l402ClientInterceptor{
+		loadPaidMacaroon: func() (*macaroon.Macaroon, bool, error) {
+			return nil, false, nil
+		},
+		fallbackUnary: func(ctx context.Context, _ string, _, _ any,
+			_ *grpc.ClientConn, _ grpc.UnaryInvoker,
+			_ ...grpc.CallOption) error {
+
+			calls.Add(1)
+			close(started)
+			<-ctx.Done()
+
+			// Give stop time to return too early.
+			time.Sleep(50 * time.Millisecond)
+			finished.Add(1)
+
+			return ctx.Err()
+		},
+	}
+	interceptor.stopCtx, interceptor.cancel = context.WithCancel(
+		t.Context(),
+	)
+	call := func() error {
+		return interceptor.UnaryInterceptor(
+			t.Context(), "test", nil, nil, nil, nil,
+		)
+	}
+
+	go func() { callErr <- call() }()
+	receiveOrTimeout(t, started)
+
+	interceptor.stop()
+	require.EqualValues(t, 1, finished.Load())
+	require.ErrorIs(t, receiveOrTimeout(t, callErr), context.Canceled)
+
+	require.ErrorIs(t, call(), context.Canceled)
+	require.EqualValues(t, 1, calls.Load())
 }
 
 // receiveOrTimeout returns the next channel value or fails after one second.

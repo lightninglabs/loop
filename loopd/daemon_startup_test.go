@@ -11,6 +11,7 @@ import (
 
 	"github.com/btcsuite/btclog/v2"
 	"github.com/lightninglabs/lndclient"
+	"github.com/lightninglabs/loop/assets"
 	"github.com/stretchr/testify/require"
 )
 
@@ -142,4 +143,51 @@ func TestDaemonStartupFailureReleasesBarrier(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDaemonClosesOnlyOwnLndConnection checks that a standalone daemon closes
+// its connection to lnd when it stops, and that a daemon that runs as a
+// subserver leaves the connection that it was given open.
+func TestDaemonClosesOnlyOwnLndConnection(t *testing.T) {
+	setLogger(btclog.Disabled)
+
+	// There is no default swap server address for regtest, so startup fails
+	// right after the daemon got its connection.
+	const startErr = "no swap server address"
+	lnd := &lndclient.GrpcLndServices{}
+	newDaemon := func(t *testing.T) *Daemon {
+		return New(&Config{
+			Network: lockTestNetwork, Server: &loopServerConfig{},
+			Tapd: &assets.TapdConfig{}, DataDir: t.TempDir(),
+		}, &ListenerCfg{
+			getLnd: func(lndclient.Network, *lndConfig) (
+				*lndclient.GrpcLndServices, error) {
+
+				return lnd, nil
+			},
+		})
+	}
+
+	t.Run("standalone", func(t *testing.T) {
+		d := newDaemon(t)
+		require.ErrorContains(t, d.Start(), startErr)
+		require.NotNil(t, d.lndCleanup)
+
+		closed := false
+		d.lndCleanup = func() { closed = true }
+		d.stop()
+		require.True(t, closed)
+	})
+
+	t.Run("subserver", func(t *testing.T) {
+		d := newDaemon(t)
+		require.ErrorContains(
+			t, d.StartAsSubserver(lnd, false), startErr,
+		)
+
+		// There is no connection behind this lnd client, so closing it
+		// would panic.
+		require.Panics(t, lnd.Close)
+		require.NotPanics(t, d.stop)
+	})
 }

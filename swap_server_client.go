@@ -150,6 +150,9 @@ type grpcSwapServerClient struct {
 	server swapserverrpc.SwapServerClient
 	conn   *grpc.ClientConn
 
+	// interceptor authenticates the calls that are made through conn.
+	interceptor *l402ClientInterceptor
+
 	wg sync.WaitGroup
 }
 
@@ -176,6 +179,17 @@ type l402ClientInterceptor struct {
 	// fallbackStream handles L402 authentication for streaming RPCs.
 	fallbackStream grpc.StreamClientInterceptor
 
+	// stopCtx is canceled when the client stops. The context of a unary
+	// call can live longer: if we are embedded in lightning-terminal, it can
+	// belong to an RPC of the gRPC server there. Streams don't need this,
+	// because only our own goroutines open them.
+	stopCtx context.Context
+	cancel  context.CancelFunc
+
+	// tokenMx is held while fallbackUnary runs, so that stop can wait for
+	// it. The fallback serializes its calls anyway.
+	tokenMx sync.Mutex
+
 	// loadPaidMacaroon loads the credential used by the concurrent unary
 	// fast path. Tests replace it to exercise the fast path without relying
 	// on Aperture's private token serialization.
@@ -198,6 +212,9 @@ func newL402ClientInterceptor(lnd *lndclient.LndServices, store l402.Store,
 		fallbackUnary:  fallback.UnaryInterceptor,
 		fallbackStream: fallback.StreamInterceptor,
 	}
+	interceptor.stopCtx, interceptor.cancel = context.WithCancel(
+		context.Background(),
+	)
 	interceptor.loadPaidMacaroon = interceptor.currentPaidMacaroon
 
 	return interceptor
@@ -245,7 +262,7 @@ func (i *l402ClientInterceptor) UnaryInterceptor(ctx context.Context,
 	// token operation and reads the completed file.
 	paidMacaroon, paid, err := i.loadPaidMacaroon()
 	if err != nil || !paid {
-		return i.fallbackUnary(
+		return i.callWithToken(
 			ctx, method, req, reply, cc, invoker, opts...,
 		)
 	}
@@ -267,9 +284,41 @@ func (i *l402ClientInterceptor) UnaryInterceptor(ctx context.Context,
 	// A challenge can mean the token must be acquired or resumed. Delegate
 	// that uncommon path to the serialized interceptor to prevent duplicate
 	// payments from concurrent calls.
+	return i.callWithToken(
+		ctx, method, req, reply, cc, invoker, opts...,
+	)
+}
+
+// callWithToken makes a call through the serialized interceptor, which can pay
+// for a token and change the token store. The call is aborted if the client
+// stops.
+func (i *l402ClientInterceptor) callWithToken(ctx context.Context,
+	method string, req, reply any, cc *grpc.ClientConn,
+	invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+
+	i.tokenMx.Lock()
+	defer i.tokenMx.Unlock()
+
+	if err := i.stopCtx.Err(); err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(i.stopCtx, cancel)()
+
 	return i.fallbackUnary(
 		ctx, method, req, reply, cc, invoker, opts...,
 	)
+}
+
+// stop aborts a call that may be paying for a token and waits for it to finish.
+// Unary calls don't change the token store after that.
+func (i *l402ClientInterceptor) stop() {
+	i.cancel()
+
+	i.tokenMx.Lock()
+	defer i.tokenMx.Unlock()
 }
 
 // StreamInterceptor delegates stream establishment to Aperture's serialized
@@ -285,6 +334,8 @@ func (i *l402ClientInterceptor) StreamInterceptor(ctx context.Context,
 // stop sends the signal for the server's goroutines to shutdown and waits for
 // them to complete.
 func (s *grpcSwapServerClient) stop() {
+	s.interceptor.stop()
+
 	if err := s.conn.Close(); err != nil {
 		log.Warnf("could not close connection: %v", err)
 	}
@@ -314,8 +365,9 @@ func newSwapServerClient(cfg *ClientConfig, l402Store l402.Store) (
 	server := swapserverrpc.NewSwapServerClient(serverConn)
 
 	return &grpcSwapServerClient{
-		conn:   serverConn,
-		server: server,
+		conn:        serverConn,
+		server:      server,
+		interceptor: clientInterceptor,
 	}, nil
 }
 

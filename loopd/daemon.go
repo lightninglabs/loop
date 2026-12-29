@@ -95,6 +95,11 @@ type Daemon struct {
 	assetClient   *assets.TapdClient
 	clientCleanup func()
 
+	// lndCleanup closes the connection to lnd. It is nil for a daemon that
+	// runs as a subserver, because the connection then belongs to the
+	// process that we are embedded in.
+	lndCleanup func()
+
 	wg       sync.WaitGroup
 	quit     chan struct{}
 	stopOnce sync.Once
@@ -169,6 +174,7 @@ func (d *Daemon) Start() error {
 	if err != nil {
 		return err
 	}
+	d.lndCleanup = d.lnd.Close
 
 	// Initialize the assets client.
 	if d.cfg.Tapd.Activate {
@@ -244,7 +250,8 @@ func (d *Daemon) StartAsSubserver(lndGrpc *lndclient.GrpcLndServices,
 	}
 
 	// When starting as a subserver, we get passed in an already established
-	// connection to lnd that might be shared among other subservers.
+	// connection to lnd that might be shared among other subservers. It is
+	// not ours, so we must not close it.
 	d.lnd = lndGrpc
 
 	// With lnd already pre-connected, initialize everything else, such as
@@ -1209,9 +1216,10 @@ func (d *Daemon) stop() {
 		}
 	}
 
-	// Next, shut down the connections to lnd and the swap server.
-	if d.lnd != nil {
-		d.lnd.Close()
+	// Next, shut down the connections to lnd, if we opened it, and the swap
+	// server.
+	if d.lndCleanup != nil {
+		d.lndCleanup()
 	}
 	if d.clientCleanup != nil {
 		d.clientCleanup()

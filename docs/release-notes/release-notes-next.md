@@ -65,6 +65,10 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 * `loopd` can no longer hang during shutdown if many of its internal components
   fail at the same time, for example when the connection to `lnd` is lost.
 
+* If Loop stops because of an error while it is embedded in lightning-terminal,
+  it no longer closes the connection to `lnd` that it shares with the other
+  services.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
