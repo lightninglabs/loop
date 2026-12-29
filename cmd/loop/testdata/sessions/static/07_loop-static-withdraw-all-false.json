@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "args": [
+      "/home/user/bin/loop",
+      "static",
+      "withdraw",
+      "--network",
+      "regtest",
+      "--all=false"
+    ],
+    "env": {},
+    "version": "0.36.2-beta commit=v0.36.2-beta-25-g83d7f20ac3bb8457323d1850b17d26f5d27db8ec-dirty commit_hash=83d7f20ac3bb8457323d1850b17d26f5d27db8ec",
+    "run_error": "must select either all or some utxos",
+    "duration": 1194372,
+    "clock_start_unix": 1798575460
+  },
+  "events": [
+    {
+      "time_ms": 1,
+      "kind": "stderr",
+      "data": {
+        "lines": [
+          "[loop] must select either all or some utxos\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 1,
+      "kind": "exit",
+      "data": {
+        "run_error": "must select either all or some utxos"
+      }
+    }
+  ]
+}

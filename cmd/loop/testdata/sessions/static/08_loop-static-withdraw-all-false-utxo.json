@@ -1,0 +1,72 @@
+{
+  "metadata": {
+    "args": [
+      "/home/user/bin/loop",
+      "static",
+      "withdraw",
+      "--network",
+      "regtest",
+      "--all=false",
+      "--utxo",
+      "a35e307121eee6a6733abdd036924778c9e98aa36a6375b59aa862f66459600e:1"
+    ],
+    "env": {},
+    "version": "0.36.2-beta commit=v0.36.2-beta-25-g83d7f20ac3bb8457323d1850b17d26f5d27db8ec-dirty commit_hash=83d7f20ac3bb8457323d1850b17d26f5d27db8ec",
+    "duration": 84057827,
+    "clock_start_unix": 1798575460
+  },
+  "events": [
+    {
+      "time_ms": 3,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/WithdrawDeposits",
+        "event": "request",
+        "message_type": "looprpc.WithdrawDepositsRequest",
+        "payload": {
+          "outpoints": [
+            {
+              "txid_bytes": "",
+              "txid_str": "a35e307121eee6a6733abdd036924778c9e98aa36a6375b59aa862f66459600e",
+              "output_index": 1
+            }
+          ],
+          "all": false,
+          "dest_addr": "",
+          "sat_per_vbyte": "0",
+          "amount": "0"
+        }
+      }
+    },
+    {
+      "time_ms": 82,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/WithdrawDeposits",
+        "event": "response",
+        "message_type": "looprpc.WithdrawDepositsResponse",
+        "payload": {
+          "withdrawal_tx_hash": "cb34a35592372c20b3b302980bef54ed46b9baf1f1fcee6c8c27bef703d9fa0e",
+          "address": "bcrt1przd5a4h34urtvn4lpseac7sqdx9y4hjk3pla49gz8y842zezhtjqymvwfm"
+        }
+      }
+    },
+    {
+      "time_ms": 82,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "{\n",
+          "    \"address\": \"bcrt1przd5a4h34urtvn4lpseac7sqdx9y4hjk3pla49gz8y842zezhtjqymvwfm\",\n",
+          "    \"withdrawal_tx_hash\": \"cb34a35592372c20b3b302980bef54ed46b9baf1f1fcee6c8c27bef703d9fa0e\"\n",
+          "}\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 84,
+      "kind": "exit",
+      "data": {}
+    }
+  ]
+}

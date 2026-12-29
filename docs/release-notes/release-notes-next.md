@@ -67,6 +67,8 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 
 * `loop setrule --clear=false` no longer removes the rule of the channel or peer.
 
+* `loop static withdraw --all=false` no longer withdraws all deposits.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
