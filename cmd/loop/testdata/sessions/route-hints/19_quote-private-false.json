@@ -1,0 +1,87 @@
+{
+  "metadata": {
+    "args": [
+      "/home/user/bin/loop",
+      "quote",
+      "in",
+      "--network",
+      "regtest",
+      "--private=false",
+      "--route_hints",
+      "[{\"hop_hints\":[{\"node_id\":\"022222222222222222222222222222222222222222222222222222222222222222\",\"chan_id\":\"111111111111111\",\"fee_base_msat\":1000,\"fee_proportional_millionths\":1,\"cltv_expiry_delta\":80}]}]",
+      "250000"
+    ],
+    "env": {},
+    "version": "0.36.2-beta commit=v0.36.2-beta-29-g55bfb97207dd7d6bf50ef289443e7bdcdc823764-dirty commit_hash=55bfb97207dd7d6bf50ef289443e7bdcdc823764",
+    "duration": 26417399,
+    "clock_start_unix": 1798575900
+  },
+  "events": [
+    {
+      "time_ms": 1,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetLoopInQuote",
+        "event": "request",
+        "message_type": "looprpc.QuoteRequest",
+        "payload": {
+          "amt": "250000",
+          "conf_target": 0,
+          "external_htlc": false,
+          "swap_publication_deadline": "0",
+          "loop_in_last_hop": "",
+          "loop_in_route_hints": [
+            {
+              "hop_hints": [
+                {
+                  "node_id": "022222222222222222222222222222222222222222222222222222222222222222",
+                  "chan_id": "111111111111111",
+                  "fee_base_msat": 1000,
+                  "fee_proportional_millionths": 1,
+                  "cltv_expiry_delta": 80
+                }
+              ]
+            }
+          ],
+          "private": false,
+          "deposit_outpoints": [],
+          "asset_info": null,
+          "auto_select_deposits": false,
+          "fast": false
+        }
+      }
+    },
+    {
+      "time_ms": 26,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetLoopInQuote",
+        "event": "response",
+        "message_type": "looprpc.InQuoteResponse",
+        "payload": {
+          "swap_fee_sat": "350",
+          "htlc_publish_fee_sat": "4125",
+          "cltv_delta": 0,
+          "conf_target": 6,
+          "quoted_amt": "250000"
+        }
+      }
+    },
+    {
+      "time_ms": 26,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "Send on-chain:                             250000 sat\n",
+          "Receive off-chain:                         245525 sat\n",
+          "Estimated total fee:                         4475 sat\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 26,
+      "kind": "exit",
+      "data": {}
+    }
+  ]
+}

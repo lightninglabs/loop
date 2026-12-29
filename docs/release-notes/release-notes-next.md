@@ -71,6 +71,9 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
 
 * `loop static in --all=false` no longer selects all deposits.
 
+* `--private=false` can now be used together with `--route_hints` in
+  `loop quote in`, `loop in` and `loop static in`.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)
