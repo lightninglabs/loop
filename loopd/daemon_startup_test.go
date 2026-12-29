@@ -86,6 +86,27 @@ func TestDaemonShutdownWaitsForStartup(t *testing.T) {
 	}
 }
 
+// TestDaemonShutdownManyRuntimeErrors checks that the daemon shuts down if more
+// goroutines fail at the same time than fit into the internal error channel.
+func TestDaemonShutdownManyRuntimeErrors(t *testing.T) {
+	setLogger(btclog.Disabled)
+
+	synctest.Test(t, func(t *testing.T) {
+		d := New(nil, nil)
+		wantErr := errors.New("lnd connection lost")
+
+		// All goroutines fail before anybody reads the errors.
+		for range 20 {
+			d.wg.Go(func() { d.reportRuntimeErr(wantErr) })
+		}
+		synctest.Wait()
+
+		close(d.startupDone)
+		go d.handleRuntimeErrors(func() {})
+		require.ErrorIs(t, <-d.ErrChan, wantErr)
+	})
+}
+
 // TestDaemonStartupFailureReleasesBarrier covers failures before the runtime
 // error handler starts, including the subserver path that has no web servers.
 func TestDaemonStartupFailureReleasesBarrier(t *testing.T) {

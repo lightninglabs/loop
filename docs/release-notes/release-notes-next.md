@@ -58,6 +58,9 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   documented to work only while `loopd` is not running. Instances that use
   different directories or networks don't block each other.
 
+* `loopd` can no longer hang during shutdown if many of its internal components
+  fail at the same time, for example when the connection to `lnd` is lost.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

@@ -143,10 +143,9 @@ func New(config *Config, lisCfg *ListenerCfg) *Daemon {
 		cfg:         config,
 		listenerCfg: lisCfg,
 
-		// We have 4 goroutines that could potentially send an error.
-		// We react on the first error but in case more than one exits
-		// with an error we don't want them to block.
-		internalErrChan: make(chan error, 4),
+		// We only react on the first error. The buffer keeps it until
+		// we are ready to do so. See reportRuntimeErr for the others.
+		internalErrChan: make(chan error, 1),
 	}
 }
 
@@ -393,10 +392,8 @@ func (d *Daemon) startWebServers() error {
 			// shut down, so don't log it.
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				// Notify the main error handler goroutine that
-				// we exited unexpectedly here. We don't have to
-				// worry about blocking as the internal error
-				// channel is sufficiently buffered.
-				d.internalErrChan <- err
+				// we exited unexpectedly here.
+				d.reportRuntimeErr(err)
 			}
 		})
 	} else {
@@ -409,10 +406,8 @@ func (d *Daemon) startWebServers() error {
 		err = d.grpcServer.Serve(d.grpcListener)
 		if err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 			// Notify the main error handler goroutine that
-			// we exited unexpectedly here. We don't have to
-			// worry about blocking as the internal error
-			// channel is sufficiently buffered.
-			d.internalErrChan <- err
+			// we exited unexpectedly here.
+			d.reportRuntimeErr(err)
 		}
 	})
 
@@ -649,7 +644,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 		infof("Starting notification manager")
 		err := notificationManager.Run(d.mainCtx)
 		if err != nil {
-			d.internalErrChan <- err
+			d.reportRuntimeErr(err)
 			errorf("Notification manager stopped: %v", err)
 		}
 	})
@@ -909,10 +904,8 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 		err := d.impl.Run(d.mainCtx, d.statusChan)
 		if err != nil {
 			// Notify the main error handler goroutine that
-			// we exited unexpectedly here. We don't have to
-			// worry about blocking as the internal error
-			// channel is sufficiently buffered.
-			d.internalErrChan <- err
+			// we exited unexpectedly here.
+			d.reportRuntimeErr(err)
 		}
 		infof("Swap client stopped")
 	})
@@ -927,7 +920,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 		infof("Starting liquidity manager")
 		err := d.liquidityMgr.Run(d.mainCtx)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			d.internalErrChan <- err
+			d.reportRuntimeErr(err)
 		}
 
 		infof("Liquidity manager stopped")
@@ -946,7 +939,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 				d.mainCtx, int32(blockHeight), initChan,
 			)
 			if err != nil && !errors.Is(err, context.Canceled) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -975,7 +968,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := d.instantOutManager.Run(d.mainCtx, initChan)
 			if err != nil && !errors.Is(err, context.Canceled) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1004,7 +997,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := staticAddressManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1030,7 +1023,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := depositManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1059,7 +1052,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := withdrawalManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1089,7 +1082,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 			infof("Starting static address open channel manager")
 			err := openChannelManager.Run(d.mainCtx)
 			if err != nil && !errors.Is(err, context.Canceled) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 			infof("Static address open channel manager stopped")
 		})
@@ -1103,7 +1096,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 			defer infof("Static address loop-in manager stopped")
 			err := staticLoopInManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1138,6 +1131,19 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 	go d.handleRuntimeErrors(cleanupMacaroonStore)
 
 	return nil
+}
+
+// reportRuntimeErr reports an error that a goroutine of the daemon exited with,
+// which shuts down the daemon. It never blocks: many goroutines can fail at the
+// same time, for example if the connection to lnd is lost, and the shutdown
+// waits for all of them to exit. An error that comes in while another one is
+// still pending is only logged.
+func (d *Daemon) reportRuntimeErr(err error) {
+	select {
+	case d.internalErrChan <- err:
+	default:
+		infof("Another runtime error in daemon: %v", err)
+	}
 }
 
 // handleRuntimeErrors waits for startup to finish before shutting down all
