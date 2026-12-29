@@ -51,6 +51,13 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* `loopd` now locks its data directory with a `loopd.lock` file, so a second
+  instance on the same directory and network, standalone or embedded in
+  lightning-terminal, fails to start. The error names the directory and the PID
+  of the running process. This also applies to `loopd view`, which was already
+  documented to work only while `loopd` is not running. Instances that use
+  different directories or networks don't block each other.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

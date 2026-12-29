@@ -100,6 +100,7 @@ func TestDaemonStartupFailureReleasesBarrier(t *testing.T) {
 			lndErr := errors.New("lnd connection failed")
 			d := New(&Config{
 				Network: "regtest", Server: &loopServerConfig{},
+				DataDir: t.TempDir(),
 			}, &ListenerCfg{
 				getLnd: func(lndclient.Network, *lndConfig) (
 					*lndclient.GrpcLndServices, error) {
