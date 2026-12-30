@@ -197,6 +197,37 @@ jobs:
         run: make unit-postgres-race
 
   ########################
+  # run loopd unit-test on Windows and macOS
+  ########################
+  unit-test-os:
+    name: run loopd unit-test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - macos-latest
+    env:
+      # The global values are Linux paths. Go uses its defaults if these are
+      # empty.
+      GOCACHE: ""
+      GOPATH: ""
+      # Release binaries are built without cgo.
+      CGO_ENABLED: 0
+    steps:
+      - name: git checkout
+        uses: actions/checkout@v4
+
+      - name: setup go ${{ env.GO_VERSION }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: '~${{ env.GO_VERSION }}'
+
+      - name: run loopd unit-test
+        run: go test -v ./loopd/...
+
+  ########################
   # Run LiTd tests
   ########################
   run-lit-itests:

@@ -466,6 +466,63 @@ func TestManager(t *testing.T) {
 	}
 }
 
+// TestManagerDepositOutlivesRPC checks that a deposit that is activated by an
+// RPC is swept when it expires after the end of the RPC, and that the sweep
+// ends with the manager.
+func TestManagerDepositOutlivesRPC(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	const timeout = 10 * time.Second
+
+	testContext := newManagerTestContext(t)
+	manager := testContext.manager
+
+	// Stop the manager when the sweep is about to be published.
+	ctxErr := make(chan error, 1)
+	testContext.mockLnd.PublishHandler = func(ctx context.Context,
+		_ *wire.MsgTx, _ string) error {
+
+		cancel()
+		ctxErr <- ctx.Err()
+
+		return errors.New("not published")
+	}
+
+	initChan := make(chan struct{})
+	runErrChan := make(chan error, 1)
+	go func() {
+		runErrChan <- manager.Run(ctx, initChan)
+	}()
+	testContext.blockChan <- int32(defaultDepositConfirmations)
+	select {
+	case <-initChan:
+	case <-time.After(timeout):
+		t.Fatal("manager timed out starting")
+	}
+
+	// Activate the deposit again, now with the context of an RPC.
+	for _, d := range manager.deposits {
+		manager.removeActiveDeposit(d.OutPoint)
+	}
+	rpcCtx, endRPC := context.WithCancel(t.Context())
+	require.NoError(t, manager.EnsureDepositsFresh(rpcCtx))
+	require.Len(t, manager.activeDeposits, 1)
+	endRPC()
+
+	testContext.blockChan <- int32(
+		defaultDepositConfirmations + defaultExpiry,
+	)
+	select {
+	case <-testContext.mockLnd.SignOutputRawChannel:
+	case <-time.After(timeout):
+		t.Fatal("expired deposit isn't swept")
+	}
+
+	require.ErrorIs(t, <-ctxErr, context.Canceled)
+	require.ErrorIs(t, <-runErrChan, context.Canceled)
+}
+
 // TestManagerReplaysStartupBlockToRecoveredDeposits verifies that the initial
 // block epoch consumed during startup is delivered to recovered deposit FSMs.
 func TestManagerReplaysStartupBlockToRecoveredDeposits(t *testing.T) {

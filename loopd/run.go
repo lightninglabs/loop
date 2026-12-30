@@ -233,6 +233,16 @@ func Run(rpcCfg RPCConfig) error {
 		os.Exit(0)
 	}
 
+	// Make sure that no other process uses our data directory. This also
+	// covers the view command, which opens the database and applies its
+	// migrations. Take the lock before opening the log file, because two
+	// processes must not write to and rotate the same log file.
+	dirLock, err := lockDataDir(config.DataDir)
+	if err != nil {
+		return err
+	}
+	defer dirLock.release()
+
 	err = logWriter.InitLogRotator(
 		config.Logging.File,
 		filepath.Join(config.LogDir, defaultLogFilename),
@@ -240,6 +250,17 @@ func Run(rpcCfg RPCConfig) error {
 	if err != nil {
 		return err
 	}
+
+	// Finish writing and compressing log files before releasing the lock.
+	// If the lock is kept, workers can still be writing to the log, so it
+	// must stay open as well.
+	keepLogOpen := false
+	defer func() {
+		if !keepLogOpen {
+			_ = logWriter.Close()
+		}
+	}()
+
 	err = build.ParseAndSetDebugLevels(config.DebugLevel, subLogMgr)
 	if err != nil {
 		return err
@@ -267,6 +288,11 @@ func Run(rpcCfg RPCConfig) error {
 		err := daemon.Start()
 		close(startupDone)
 		if err != nil {
+			if daemon.uncleanInit {
+				dirLock.retain()
+				keepLogOpen = true
+			}
+
 			return err
 		}
 

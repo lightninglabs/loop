@@ -87,6 +87,11 @@ type Manager struct {
 	// new deposits are discovered and retained exactly once per outpoint.
 	reconcileMu sync.Mutex
 
+	// runCtx is the context of Run. Deposit FSMs use it, because they
+	// outlive the RPC that may have discovered the deposit. It is protected
+	// by reconcileMu.
+	runCtx context.Context
+
 	// activeDeposits contains all the active static address outputs.
 	activeDeposits map[wire.OutPoint]*FSM
 
@@ -123,11 +128,16 @@ func NewManager(cfg *ManagerConfig) *Manager {
 		activeDepositHolds:   make(map[wire.OutPoint]uint32),
 		deposits:             make(map[wire.OutPoint]*Deposit),
 		finalizedDepositChan: make(chan wire.OutPoint),
+		runCtx:               context.Background(),
 	}
 }
 
 // Run runs the address manager.
 func (m *Manager) Run(ctx context.Context, initChan chan struct{}) error {
+	m.reconcileMu.Lock()
+	m.runCtx = ctx
+	m.reconcileMu.Unlock()
+
 	newBlockChan, newBlockErrChan, err := m.cfg.ChainNotifier.RegisterBlockEpochNtfn(ctx) //nolint:lll
 	if err != nil {
 		log.Errorf("unable to register block epoch notifier: %v", err)
@@ -866,10 +876,13 @@ func (m *Manager) filterNewDeposits(utxos []*lnwallet.Utxo) []*lnwallet.Utxo {
 }
 
 // startDepositFsm creates a new state machine flow from the latest deposit to
-// our static address.
+// our static address. The context only limits the start of the state machine.
+// The caller must hold reconcileMu.
 func (m *Manager) startDepositFsm(ctx context.Context, deposit *Deposit) error {
 	// Create a state machine for a given deposit.
-	fsm, err := NewFSM(ctx, deposit, m.cfg, m.finalizedDepositChan, false)
+	fsm, err := NewFSM(
+		m.runCtx, deposit, m.cfg, m.finalizedDepositChan, false,
+	)
 	if err != nil {
 		return err
 	}
@@ -884,6 +897,8 @@ func (m *Manager) startDepositFsm(ctx context.Context, deposit *Deposit) error {
 
 	err = fsm.DefaultObserver.WaitForState(ctx, time.Minute, Deposited)
 	if err != nil {
+		fsm.Stop()
+
 		return err
 	}
 

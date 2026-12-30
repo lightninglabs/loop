@@ -17,6 +17,7 @@ import (
 	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/btcsuite/btclog/v2"
 	"github.com/lightninglabs/lndclient"
+	"github.com/lightninglabs/loop"
 	"github.com/lightninglabs/loop/loopdb"
 	"github.com/lightninglabs/loop/looprpc"
 	"github.com/lightninglabs/loop/swap"
@@ -1985,4 +1986,103 @@ func TestPreimageRevealed(t *testing.T) {
 
 	// A swap without events has not revealed anything.
 	require.False(t, preimageRevealed(&loopdb.LoopOut{}))
+}
+
+// TestSweepHtlcStopsWithDaemon checks that a sweep doesn't go on after the
+// daemon has stopped, even though the context of the RPC, which is not ours in
+// lightning-terminal, is still active.
+func TestSweepHtlcStopsWithDaemon(t *testing.T) {
+	defer test.Guard(t)()
+	setLogger(btclog.Disabled)
+
+	lnd := test.NewMockLnd()
+	store := loopdb.NewStoreMock(t)
+
+	_, senderPub := test.CreateKey(0)
+	_, receiverPub := test.CreateKey(1)
+	contract := &loopdb.LoopOutContract{
+		Preimage:         lntypes.Preimage{1, 2, 3, 4},
+		AmountRequested:  100_000,
+		CltvExpiry:       500,
+		InitiationHeight: 123,
+		ProtocolVersion:  loopdb.ProtocolVersionHtlcV2,
+	}
+	keys := &contract.HtlcKeys
+	copy(keys.SenderScriptKey[:], senderPub.SerializeCompressed())
+	copy(keys.ReceiverScriptKey[:], receiverPub.SerializeCompressed())
+
+	var err error
+	contract.DestAddr, err = btcaddr.NewAddressWitnessPubKeyHash(
+		bytes.Repeat([]byte{1}, 20), lnd.ChainParams,
+	)
+	require.NoError(t, err)
+
+	swapHash := contract.Preimage.Hash()
+	store.LoopOutSwaps[swapHash] = contract
+	htlc, err := utils.GetHtlc(
+		swapHash, &contract.SwapContract, lnd.ChainParams,
+	)
+	require.NoError(t, err)
+
+	fundingTx := wire.NewMsgTx(2)
+	fundingTx.AddTxOut(&wire.TxOut{
+		Value: int64(contract.AmountRequested), PkScript: htlc.PkScript,
+	})
+
+	// startSweep starts a sweep and waits until it waits for a confirmation.
+	startSweep := func(t *testing.T) (*test.ConfRegistration, func(),
+		chan error) {
+
+		mainCtx, stopDaemon := context.WithCancel(t.Context())
+		server := &swapClientServer{
+			lnd: &lnd.LndServices, impl: &loop.Client{},
+			mainCtx: mainCtx,
+		}
+		server.impl.Store = store
+
+		outpoint := wire.OutPoint{Hash: fundingTx.TxHash()}
+		errChan := make(chan error, 1)
+		go func() {
+			_, err := server.SweepHtlc(
+				t.Context(), &looprpc.SweepHtlcRequest{
+					Outpoint:    outpoint.String(),
+					HtlcAddress: htlc.Address.String(),
+					SatPerVbyte: 10,
+					Publish:     true,
+				},
+			)
+			errChan <- err
+		}()
+
+		return <-lnd.RegisterConfChannel, stopDaemon, errChan
+	}
+
+	t.Run("waiting for confirmation", func(t *testing.T) {
+		_, stopDaemon, errChan := startSweep(t)
+		stopDaemon()
+		require.ErrorContains(
+			t, <-errChan, "waiting for transaction details",
+		)
+	})
+
+	// The daemon stops right before the sweep is published. The context must
+	// already be canceled when the main context is, not some time later.
+	t.Run("before publishing", func(t *testing.T) {
+		conf, stopDaemon, errChan := startSweep(t)
+
+		var ctxErr error
+		lnd.PublishHandler = func(ctx context.Context, _ *wire.MsgTx,
+			_ string) error {
+
+			stopDaemon()
+			ctxErr = ctx.Err()
+
+			return errors.New("not published")
+		}
+
+		conf.ConfChan <- &chainntnfs.TxConfirmation{Tx: fundingTx}
+		<-lnd.SignOutputRawChannel
+		require.NoError(t, <-errChan)
+		require.ErrorIs(t, ctxErr, context.Canceled)
+	})
 }

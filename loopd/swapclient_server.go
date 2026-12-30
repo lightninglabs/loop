@@ -1571,8 +1571,17 @@ func (s *swapClientServer) StopDaemon(ctx context.Context,
 func (s *swapClientServer) SweepHtlc(ctx context.Context,
 	req *looprpc.SweepHtlcRequest) (*looprpc.SweepHtlcResponse, error) {
 
+	// The sweep can wait for a confirmation for a long time. Don't publish
+	// anything after the daemon has stopped: in lightning-terminal, neither
+	// the RPC nor the connection to lnd ends with it. The context is derived
+	// from the main context, because it must be canceled before the shutdown
+	// goes on. AfterFunc runs asynchronously, which is enough for the RPC.
+	sweepCtx, cancel := context.WithCancel(s.mainCtx)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+
 	return sweepHtlc(
-		ctx, req, s.lnd.ChainParams, s.impl.Store,
+		sweepCtx, req, s.lnd.ChainParams, s.impl.Store,
 		s.lnd.ChainNotifier, s.lnd.WalletKit, s.lnd.Signer,
 		s.lnd.Signer, s.impl.MuSig2SignSweep,
 	)

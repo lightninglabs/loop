@@ -95,6 +95,11 @@ type Daemon struct {
 	assetClient   *assets.TapdClient
 	clientCleanup func()
 
+	// lndCleanup closes the connection to lnd. It is nil for a daemon that
+	// runs as a subserver, because the connection then belongs to the
+	// process that we are embedded in.
+	lndCleanup func()
+
 	wg       sync.WaitGroup
 	quit     chan struct{}
 	stopOnce sync.Once
@@ -113,6 +118,16 @@ type Daemon struct {
 	restCtxCancel func()
 
 	macaroonService *lndclient.MacaroonService
+
+	// dirLock is the lock on the data directory of a daemon that runs as a
+	// subserver. It is nil for a standalone daemon, where Run holds the
+	// lock.
+	dirLock *dataDirLock
+
+	// uncleanInit is true if initialize failed at a point where it can
+	// leave databases open and workers running. The data directory must
+	// then stay locked until the process exits.
+	uncleanInit bool
 }
 
 // staticLoopInStatusChanBuffer keeps the shared swap-status fanout from
@@ -133,15 +148,15 @@ func New(config *Config, lisCfg *ListenerCfg) *Daemon {
 		cfg:         config,
 		listenerCfg: lisCfg,
 
-		// We have 4 goroutines that could potentially send an error.
-		// We react on the first error but in case more than one exits
-		// with an error we don't want them to block.
-		internalErrChan: make(chan error, 4),
+		// We only react on the first error. The buffer keeps it until
+		// we are ready to do so. See reportRuntimeErr for the others.
+		internalErrChan: make(chan error, 1),
 	}
 }
 
 // Start starts loopd in daemon mode. It will listen for grpc connections,
-// execute commands and pass back swap status information.
+// execute commands and pass back swap status information. It relies on Run to
+// lock the data directory.
 func (d *Daemon) Start() error {
 	// There should be no reason to start the daemon twice. Therefore,
 	// return an error if that's tried. This is mostly to guard against
@@ -159,6 +174,7 @@ func (d *Daemon) Start() error {
 	if err != nil {
 		return err
 	}
+	d.lndCleanup = d.lnd.Close
 
 	// Initialize the assets client.
 	if d.cfg.Tapd.Activate {
@@ -179,8 +195,7 @@ func (d *Daemon) Start() error {
 
 	// With lnd connected, initialize everything else, such as the swap
 	// server client, the swap client RPC server instance and our main swap
-	// and error handlers. If this fails, then nothing has been started yet,
-	// and we can just return the error.
+	// and error handlers.
 	err = d.initialize(true)
 	if errors.Is(err, bbolterrors.ErrTimeout) {
 		// We're trying to be started as a standalone Loop daemon, most
@@ -226,15 +241,31 @@ func (d *Daemon) StartAsSubserver(lndGrpc *lndclient.GrpcLndServices,
 	}
 	defer close(d.startupDone)
 
+	// Make sure that no other process, such as a standalone loopd, uses our
+	// data directory.
+	var err error
+	d.dirLock, err = lockDataDir(d.cfg.DataDir)
+	if err != nil {
+		return err
+	}
+
 	// When starting as a subserver, we get passed in an already established
-	// connection to lnd that might be shared among other subservers.
+	// connection to lnd that might be shared among other subservers. It is
+	// not ours, so we must not close it.
 	d.lnd = lndGrpc
 
 	// With lnd already pre-connected, initialize everything else, such as
 	// the swap server client, the RPC server instance and our main swap
-	// handlers. If this fails, then nothing has been started yet, and we
-	// can just return the error.
-	err := d.initialize(withMacaroonService)
+	// handlers.
+	err = d.initialize(withMacaroonService)
+	if err != nil {
+		// The process that we are embedded in can keep running without
+		// us, so only keep the data directory locked if needed.
+		if d.uncleanInit {
+			d.dirLock.retain()
+		}
+		d.dirLock.release()
+	}
 	if errors.Is(err, bbolterrors.ErrTimeout) {
 		// We're trying to be started inside LiT so there most likely is
 		// another standalone Loop process blocking the DB.
@@ -368,10 +399,8 @@ func (d *Daemon) startWebServers() error {
 			// shut down, so don't log it.
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				// Notify the main error handler goroutine that
-				// we exited unexpectedly here. We don't have to
-				// worry about blocking as the internal error
-				// channel is sufficiently buffered.
-				d.internalErrChan <- err
+				// we exited unexpectedly here.
+				d.reportRuntimeErr(err)
 			}
 		})
 	} else {
@@ -384,10 +413,8 @@ func (d *Daemon) startWebServers() error {
 		err = d.grpcServer.Serve(d.grpcListener)
 		if err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 			// Notify the main error handler goroutine that
-			// we exited unexpectedly here. We don't have to
-			// worry about blocking as the internal error
-			// channel is sufficiently buffered.
-			d.internalErrChan <- err
+			// we exited unexpectedly here.
+			d.reportRuntimeErr(err)
 		}
 	})
 
@@ -396,8 +423,9 @@ func (d *Daemon) startWebServers() error {
 
 // initialize creates and initializes an instance of the swap server client,
 // the swap client RPC server instance and our main swap and error handlers. If
-// this method fails with an error then no goroutine was started yet and no
-// cleanup is necessary. If it succeeds, then goroutines have been spawned.
+// it succeeds, then goroutines have been spawned. If it fails and uncleanInit
+// is set, then some goroutines may have been spawned and some databases may
+// still be open.
 func (d *Daemon) initialize(withMacaroonService bool) error {
 	if d.cfg.EnableExperimental {
 		loopdb.EnableExperimentalProtocol()
@@ -430,6 +458,10 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 	d.mainCtx, d.mainCtxCancel = context.WithCancel(context.Background())
 
 	infof("Swap server address: %v", d.cfg.Server.Host)
+
+	// From here on we open databases and start workers. If we fail, there
+	// is nothing that cleans up all of them.
+	d.uncleanInit = true
 
 	// Check if we need to migrate the database.
 	if needSqlMigration(d.cfg) {
@@ -619,7 +651,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 		infof("Starting notification manager")
 		err := notificationManager.Run(d.mainCtx)
 		if err != nil {
-			d.internalErrChan <- err
+			d.reportRuntimeErr(err)
 			errorf("Notification manager stopped: %v", err)
 		}
 	})
@@ -879,10 +911,8 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 		err := d.impl.Run(d.mainCtx, d.statusChan)
 		if err != nil {
 			// Notify the main error handler goroutine that
-			// we exited unexpectedly here. We don't have to
-			// worry about blocking as the internal error
-			// channel is sufficiently buffered.
-			d.internalErrChan <- err
+			// we exited unexpectedly here.
+			d.reportRuntimeErr(err)
 		}
 		infof("Swap client stopped")
 	})
@@ -897,7 +927,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 		infof("Starting liquidity manager")
 		err := d.liquidityMgr.Run(d.mainCtx)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			d.internalErrChan <- err
+			d.reportRuntimeErr(err)
 		}
 
 		infof("Liquidity manager stopped")
@@ -916,7 +946,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 				d.mainCtx, int32(blockHeight), initChan,
 			)
 			if err != nil && !errors.Is(err, context.Canceled) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -945,7 +975,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := d.instantOutManager.Run(d.mainCtx, initChan)
 			if err != nil && !errors.Is(err, context.Canceled) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -974,7 +1004,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := staticAddressManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1000,7 +1030,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := depositManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1029,7 +1059,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 
 			err := withdrawalManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1059,7 +1089,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 			infof("Starting static address open channel manager")
 			err := openChannelManager.Run(d.mainCtx)
 			if err != nil && !errors.Is(err, context.Canceled) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 			infof("Static address open channel manager stopped")
 		})
@@ -1073,7 +1103,7 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 			defer infof("Static address loop-in manager stopped")
 			err := staticLoopInManager.Run(d.mainCtx, initChan)
 			if shouldReportManagerErr(err) {
-				d.internalErrChan <- err
+				d.reportRuntimeErr(err)
 			}
 		})
 
@@ -1103,10 +1133,24 @@ func (d *Daemon) initialize(withMacaroonService bool) error {
 	// something went wrong or that shutdown is complete. We don't add to
 	// the wait group here because this goroutine will itself wait for the
 	// stop to complete and signal its completion through the main error
-	// channel.
+	// channel. From now on, it also takes care of the cleanup.
+	d.uncleanInit = false
 	go d.handleRuntimeErrors(cleanupMacaroonStore)
 
 	return nil
+}
+
+// reportRuntimeErr reports an error that a goroutine of the daemon exited with,
+// which shuts down the daemon. It never blocks: many goroutines can fail at the
+// same time, for example if the connection to lnd is lost, and the shutdown
+// waits for all of them to exit. An error that comes in while another one is
+// still pending is only logged.
+func (d *Daemon) reportRuntimeErr(err error) {
+	select {
+	case d.internalErrChan <- err:
+	default:
+		infof("Another runtime error in daemon: %v", err)
+	}
 }
 
 // handleRuntimeErrors waits for startup to finish before shutting down all
@@ -1122,6 +1166,7 @@ func (d *Daemon) handleRuntimeErrors(cleanupMacaroonStore func()) {
 	<-d.startupDone
 	d.stop()
 	cleanupMacaroonStore()
+	d.dirLock.release()
 	infof("Daemon exited")
 
 	// Signal completion only after all resources have stopped.
@@ -1171,9 +1216,10 @@ func (d *Daemon) stop() {
 		}
 	}
 
-	// Next, shut down the connections to lnd and the swap server.
-	if d.lnd != nil {
-		d.lnd.Close()
+	// Next, shut down the connections to lnd, if we opened it, and the swap
+	// server.
+	if d.lndCleanup != nil {
+		d.lndCleanup()
 	}
 	if d.clientCleanup != nil {
 		d.clientCleanup()
