@@ -51,6 +51,29 @@ Previous release: [v0.36.2-beta](release-notes-0.36.2.md)
   sweep to the sweep batcher. If the client restarts at that point, it keeps
   sweeping the swap.
 
+* `loop setparams --fast=false` now turns fast swap publication off. Before, it
+  turned it on if it was used with another flag. `--fast` and `--fast=false` can
+  now also be used without another flag.
+
+* `loop setparams --easyatutoloop_includeallpeers=false` no longer clears the
+  list of peers excluded from easy autoloop.
+
+* `loop setparams` now rejects positional arguments. Before, `--autoloop false`
+  turned autoloop on, because the `false` was ignored. Use `--autoloop=false`
+  instead.
+
+* `loop setparams --asset_id` now fails without `--asset_easyautoloop` or
+  `--asset_localbalance`. Before, it could store an empty entry for the asset.
+
+* `loop setrule --clear=false` no longer removes the rule of the channel or peer.
+
+* `loop static withdraw --all=false` no longer withdraws all deposits.
+
+* `loop static in --all=false` no longer selects all deposits.
+
+* `--private=false` can now be used together with `--route_hints` in
+  `loop quote in`, `loop in` and `loop static in`.
+
 #### Maintenance
 
 #### Contributors (Alphabetical Order)

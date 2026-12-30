@@ -284,7 +284,7 @@ update the parameters set for the liquidity manager
 \fB--asset_easyautoloop\fP: set to true to enable asset easy autoloop, which will automatically dispatch asset swaps in order to meet the target local balance.
 
 .PP
-\fB--asset_id\fP="": If set to a valid asset ID, the easyautoloop and localbalancesat flags will be set for the specified asset.
+\fB--asset_id\fP="": the ID of the asset that --asset_easyautoloop and --asset_localbalance apply to, must be used with at least one of them
 
 .PP
 \fB--asset_localbalance\fP="": the target size of total local balance in asset units, used by asset easy autoloop. (default: 0)
@@ -305,7 +305,7 @@ update the parameters set for the liquidity manager
 \fB--destaddr\fP="": custom address to be used as destination for autoloop loop out, set to "default" in order to revert to default behavior.
 
 .PP
-\fB--easyatutoloop_includeallpeers\fP: include all peers back into easy autoloop by clearing the exclusion list. It cannot be combined with --easyautoloop_excludepeer
+\fB--easyatutoloop_includeallpeers\fP: set to true to include all peers back into easy autoloop by clearing the exclusion list. If true, it cannot be combined with --easyautoloop_excludepeer
 
 .PP
 \fB--easyautoloop\fP: set to true to enable easy autoloop, which will automatically dispatch swaps in order to meet the target local balance.
@@ -317,7 +317,7 @@ update the parameters set for the liquidity manager
 \fB--failurebackoff\fP="": the amount of time, in seconds, that should pass before a channel that previously had a failed swap will be included in suggestions. (default: 0)
 
 .PP
-\fB--fast\fP: if set new swaps are expected to be published immediately, paying a potentially higher fee. If not set the swap server might choose to wait up to 30 minutes before publishing swap HTLCs on-chain, to save on chain fees. Not setting this flag therefore might result in a lower swap fees
+\fB--fast\fP: set to true to have new autoloop loop outs published immediately, paying a potentially higher fee. Set to false to let the swap server wait up to 30 minutes before publishing swap HTLCs on-chain, which might result in lower swap fees. If the flag is not given, the current setting is kept
 
 .PP
 \fB--feepercent\fP="": the maximum percentage of swap amount to be used across all fee categories (default: 0)

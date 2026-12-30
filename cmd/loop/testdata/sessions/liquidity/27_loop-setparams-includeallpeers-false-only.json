@@ -1,0 +1,86 @@
+{
+  "metadata": {
+    "args": [
+      "/home/user/bin/loop",
+      "setparams",
+      "--network",
+      "regtest",
+      "--easyatutoloop_includeallpeers=false"
+    ],
+    "env": {},
+    "version": "0.36.2-beta commit=v0.36.2-beta-24-geb64cbdc5815d2581695a1c896fb291945861bde-dirty commit_hash=eb64cbdc5815d2581695a1c896fb291945861bde",
+    "run_error": "at least one flag required to set params",
+    "duration": 36951031,
+    "clock_start_unix": 1798575438
+  },
+  "events": [
+    {
+      "time_ms": 5,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetLiquidityParams",
+        "event": "request",
+        "message_type": "looprpc.GetLiquidityParamsRequest",
+        "payload": {}
+      }
+    },
+    {
+      "time_ms": 34,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetLiquidityParams",
+        "event": "response",
+        "message_type": "looprpc.LiquidityParameters",
+        "payload": {
+          "rules": [],
+          "fee_ppm": "20000",
+          "sweep_fee_rate_sat_per_vbyte": "0",
+          "max_swap_fee_ppm": "0",
+          "max_routing_fee_ppm": "0",
+          "max_prepay_routing_fee_ppm": "0",
+          "max_prepay_sat": "0",
+          "max_miner_fee_sat": "0",
+          "sweep_conf_target": 100,
+          "failure_backoff_sec": "86400",
+          "autoloop": false,
+          "autoloop_budget_sat": "335544",
+          "autoloop_budget_start_sec": "0",
+          "auto_max_in_flight": "1",
+          "min_swap_amount": "0",
+          "max_swap_amount": "0",
+          "htlc_conf_target": 6,
+          "autoloop_dest_address": "",
+          "autoloop_budget_refresh_period_sec": "604800",
+          "autoloop_budget_last_refresh": "1798575389",
+          "easy_autoloop": false,
+          "easy_autoloop_local_target_sat": "0",
+          "account": "",
+          "account_addr_type": "ADDRESS_TYPE_UNKNOWN",
+          "easy_asset_params": {},
+          "fast_swap_publication": true,
+          "easy_autoloop_excluded_peers": [
+            "A0vBoTZK0V8BjCvLjfM5NmXbLPY2syoNeUUpN6c6LVaU"
+          ],
+          "loop_in_source": "LOOP_IN_SOURCE_WALLET",
+          "loop_out_htlc_confirmations": 0
+        }
+      }
+    },
+    {
+      "time_ms": 36,
+      "kind": "stderr",
+      "data": {
+        "lines": [
+          "[loop] at least one flag required to set params\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 36,
+      "kind": "exit",
+      "data": {
+        "run_error": "at least one flag required to set params"
+      }
+    }
+  ]
+}

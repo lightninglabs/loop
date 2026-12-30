@@ -1,0 +1,266 @@
+{
+  "metadata": {
+    "args": [
+      "/home/user/bin/loop",
+      "static",
+      "in",
+      "--network",
+      "regtest",
+      "--all=false",
+      "--amt",
+      "500000",
+      "--force"
+    ],
+    "env": {},
+    "version": "0.36.2-beta commit=v0.36.2-beta-26-ga1358655ec54fab31be80e1bfc1a883285478690-dirty commit_hash=a1358655ec54fab31be80e1bfc1a883285478690",
+    "duration": 247061266,
+    "clock_start_unix": 1798575482
+  },
+  "events": [
+    {
+      "time_ms": 1,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/ListStaticAddressDeposits",
+        "event": "request",
+        "message_type": "looprpc.ListStaticAddressDepositsRequest",
+        "payload": {
+          "state_filter": "DEPOSITED",
+          "outpoints": [],
+          "skip_funding_tx_labels": true
+        }
+      }
+    },
+    {
+      "time_ms": 35,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/ListStaticAddressDeposits",
+        "event": "response",
+        "message_type": "looprpc.ListStaticAddressDepositsResponse",
+        "payload": {
+          "filtered_deposits": [
+            {
+              "id": "jcmAfoeQUa4pyAEgiRqRL+aCqbgFfpmeRqPShhSYm+I=",
+              "state": "DEPOSITED",
+              "outpoint": "b3474861a168108bb80f176e3f253c6936de542f44fe162a922e554febdc0447:1",
+              "value": "500000",
+              "confirmation_height": "119",
+              "blocks_until_expiry": "4313",
+              "swap_hash": "",
+              "cost_onchain": "0",
+              "cost_onchain_status": "ONCHAIN_COST_STATUS_UNKNOWN",
+              "static_address": "bcrt1p870ckg0yxpxqaz3hk3fvsmcq2upcd6k8ra39ef7jhkwf0kkl7wfq00tef8",
+              "address_label": "",
+              "funding_tx_label": ""
+            },
+            {
+              "id": "2GveWBu8Hh7Rdbzj0NmP5ryBN4dJPxB9/iLEU2bFLHk=",
+              "state": "DEPOSITED",
+              "outpoint": "4cf9c6ec2948344803d4e1ef88deaaa972f628633b576557283af6eed5b1a65d:1",
+              "value": "500000",
+              "confirmation_height": "119",
+              "blocks_until_expiry": "4313",
+              "swap_hash": "",
+              "cost_onchain": "0",
+              "cost_onchain_status": "ONCHAIN_COST_STATUS_UNKNOWN",
+              "static_address": "bcrt1p870ckg0yxpxqaz3hk3fvsmcq2upcd6k8ra39ef7jhkwf0kkl7wfq00tef8",
+              "address_label": "",
+              "funding_tx_label": ""
+            },
+            {
+              "id": "RNiSJtmRWHPF8AvDHrNmCJIN92rmy63V03A8eFiN3vY=",
+              "state": "DEPOSITED",
+              "outpoint": "6f42b6b1969b536cec51f3d83dede13f971ffc72eadfd183fc446d778de8d8ae:1",
+              "value": "500000",
+              "confirmation_height": "119",
+              "blocks_until_expiry": "4313",
+              "swap_hash": "",
+              "cost_onchain": "0",
+              "cost_onchain_status": "ONCHAIN_COST_STATUS_UNKNOWN",
+              "static_address": "bcrt1p870ckg0yxpxqaz3hk3fvsmcq2upcd6k8ra39ef7jhkwf0kkl7wfq00tef8",
+              "address_label": "",
+              "funding_tx_label": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "time_ms": 35,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetLoopInQuote",
+        "event": "request",
+        "message_type": "looprpc.QuoteRequest",
+        "payload": {
+          "amt": "500000",
+          "conf_target": 0,
+          "external_htlc": false,
+          "swap_publication_deadline": "0",
+          "loop_in_last_hop": "",
+          "loop_in_route_hints": [],
+          "private": false,
+          "deposit_outpoints": [],
+          "asset_info": null,
+          "auto_select_deposits": true,
+          "fast": false
+        }
+      }
+    },
+    {
+      "time_ms": 120,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetLoopInQuote",
+        "event": "response",
+        "message_type": "looprpc.InQuoteResponse",
+        "payload": {
+          "swap_fee_sat": "600",
+          "htlc_publish_fee_sat": "0",
+          "cltv_delta": 0,
+          "conf_target": 0,
+          "quoted_amt": "500000"
+        }
+      }
+    },
+    {
+      "time_ms": 120,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetStaticAddressSummary",
+        "event": "request",
+        "message_type": "looprpc.StaticAddressSummaryRequest",
+        "payload": {}
+      }
+    },
+    {
+      "time_ms": 123,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/GetStaticAddressSummary",
+        "event": "response",
+        "message_type": "looprpc.StaticAddressSummaryResponse",
+        "payload": {
+          "static_address": "bcrt1pm535t2fx775254xxsx9aw8q70jjw7zsdr82qqj35ge6qn6ldtc4qh3e03d",
+          "relative_expiry_blocks": "4320",
+          "total_num_deposits": 5,
+          "value_unconfirmed_satoshis": "0",
+          "value_deposited_satoshis": "1500000",
+          "value_expired_satoshis": "0",
+          "value_withdrawn_satoshis": "0",
+          "value_looped_in_satoshis": "500000",
+          "value_htlc_timeout_sweeps_satoshis": "0",
+          "value_channels_opened": "0"
+        }
+      }
+    },
+    {
+      "time_ms": 123,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/StaticAddressLoopIn",
+        "event": "request",
+        "message_type": "looprpc.StaticAddressLoopInRequest",
+        "payload": {
+          "outpoints": [],
+          "max_swap_fee_satoshis": "600",
+          "last_hop": "",
+          "label": "",
+          "initiator": "loop-cli",
+          "route_hints": [],
+          "private": false,
+          "payment_timeout_seconds": 60,
+          "amount": "500000",
+          "fast": false
+        }
+      }
+    },
+    {
+      "time_ms": 245,
+      "kind": "grpc",
+      "data": {
+        "method": "/looprpc.SwapClient/StaticAddressLoopIn",
+        "event": "response",
+        "message_type": "looprpc.StaticAddressLoopInResponse",
+        "payload": {
+          "swap_hash": "wts01mNB4LI5qnCpL9lCDtQ25moSGtLDvThIXr8WBIM=",
+          "state": "SignHtlcTx",
+          "amount": "500000",
+          "htlc_cltv": 1126,
+          "quoted_swap_fee_satoshis": "600",
+          "max_swap_fee_satoshis": "600",
+          "initiation_height": 126,
+          "protocol_version": "V0",
+          "label": "",
+          "initiator": "loop-cli",
+          "payment_timeout_seconds": 60,
+          "used_deposits": [
+            {
+              "id": "jcmAfoeQUa4pyAEgiRqRL+aCqbgFfpmeRqPShhSYm+I=",
+              "state": "LOOPING_IN",
+              "outpoint": "b3474861a168108bb80f176e3f253c6936de542f44fe162a922e554febdc0447:1",
+              "value": "500000",
+              "confirmation_height": "119",
+              "blocks_until_expiry": "4313",
+              "swap_hash": "wts01mNB4LI5qnCpL9lCDtQ25moSGtLDvThIXr8WBIM=",
+              "cost_onchain": "0",
+              "cost_onchain_status": "ONCHAIN_COST_STATUS_UNKNOWN",
+              "static_address": "bcrt1p870ckg0yxpxqaz3hk3fvsmcq2upcd6k8ra39ef7jhkwf0kkl7wfq00tef8",
+              "address_label": "",
+              "funding_tx_label": ""
+            }
+          ],
+          "swap_amount": "500000",
+          "change": "0",
+          "fast": false
+        }
+      }
+    },
+    {
+      "time_ms": 246,
+      "kind": "stdout",
+      "data": {
+        "lines": [
+          "{\n",
+          "    \"amount\": \"500000\",\n",
+          "    \"change\": \"0\",\n",
+          "    \"fast\": false,\n",
+          "    \"htlc_cltv\": 1126,\n",
+          "    \"initiation_height\": 126,\n",
+          "    \"initiator\": \"loop-cli\",\n",
+          "    \"label\": \"\",\n",
+          "    \"max_swap_fee_satoshis\": \"600\",\n",
+          "    \"payment_timeout_seconds\": 60,\n",
+          "    \"protocol_version\": \"V0\",\n",
+          "    \"quoted_swap_fee_satoshis\": \"600\",\n",
+          "    \"state\": \"SignHtlcTx\",\n",
+          "    \"swap_amount\": \"500000\",\n",
+          "    \"swap_hash\": \"c2db34d66341e0b239aa70a92fd9420ed436e66a121ad2c3bd38485ebf160483\",\n",
+          "    \"used_deposits\": [\n",
+          "        {\n",
+          "            \"address_label\": \"\",\n",
+          "            \"blocks_until_expiry\": \"4313\",\n",
+          "            \"confirmation_height\": \"119\",\n",
+          "            \"cost_onchain\": \"0\",\n",
+          "            \"cost_onchain_status\": \"ONCHAIN_COST_STATUS_UNKNOWN\",\n",
+          "            \"funding_tx_label\": \"\",\n",
+          "            \"id\": \"8dc9807e879051ae29c80120891a912fe682a9b8057e999e46a3d28614989be2\",\n",
+          "            \"outpoint\": \"b3474861a168108bb80f176e3f253c6936de542f44fe162a922e554febdc0447:1\",\n",
+          "            \"state\": \"LOOPING_IN\",\n",
+          "            \"static_address\": \"bcrt1p870ckg0yxpxqaz3hk3fvsmcq2upcd6k8ra39ef7jhkwf0kkl7wfq00tef8\",\n",
+          "            \"swap_hash\": \"c2db34d66341e0b239aa70a92fd9420ed436e66a121ad2c3bd38485ebf160483\",\n",
+          "            \"value\": \"500000\"\n",
+          "        }\n",
+          "    ]\n",
+          "}\n"
+        ]
+      }
+    },
+    {
+      "time_ms": 247,
+      "kind": "exit",
+      "data": {}
+    }
+  ]
+}

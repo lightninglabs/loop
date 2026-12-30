@@ -146,7 +146,7 @@ func setRule(ctx context.Context, cmd *cli.Command) error {
 	// If we want to clear the rule for this channel, check that we had a
 	// rule set in the first place, and set our parameters to the current
 	// set excluding the channel specified.
-	if cmd.IsSet("clear") {
+	if cmd.Bool("clear") {
 		if !ruleSet {
 			return fmt.Errorf("cannot clear channel: %v, no rule "+
 				"set at present", chanID)
@@ -375,9 +375,10 @@ var setParamsCommand = &cli.Command{
 		},
 		&cli.BoolFlag{
 			Name: "easyatutoloop_includeallpeers",
-			Usage: "include all peers back into easy autoloop by " +
-				"clearing the exclusion list. It cannot be " +
-				"combined with --easyautoloop_excludepeer",
+			Usage: "set to true to include all peers back into " +
+				"easy autoloop by clearing the exclusion " +
+				"list. If true, it cannot be combined with " +
+				"--easyautoloop_excludepeer",
 		},
 		&cli.BoolFlag{
 			Name: "asset_easyautoloop",
@@ -387,9 +388,10 @@ var setParamsCommand = &cli.Command{
 		},
 		&cli.StringFlag{
 			Name: "asset_id",
-			Usage: "If set to a valid asset ID, the easyautoloop " +
-				"and localbalancesat flags will be set for the " +
-				"specified asset.",
+			Usage: "the ID of the asset that " +
+				"--asset_easyautoloop and " +
+				"--asset_localbalance apply to, must be " +
+				"used with at least one of them",
 		},
 		&cli.Uint64Flag{
 			Name: "asset_localbalance",
@@ -398,19 +400,36 @@ var setParamsCommand = &cli.Command{
 		},
 		&cli.BoolFlag{
 			Name: "fast",
-			Usage: "if set new swaps are expected to be " +
+			Usage: "set to true to have new autoloop loop outs " +
 				"published immediately, paying a potentially " +
-				"higher fee. If not set the swap server " +
-				"might choose to wait up to 30 minutes " +
-				"before publishing swap HTLCs on-chain, to " +
-				"save on chain fees. Not setting this flag " +
-				"therefore might result in a lower swap fees",
+				"higher fee. Set to false to let the swap " +
+				"server wait up to 30 minutes before " +
+				"publishing swap HTLCs on-chain, which might " +
+				"result in lower swap fees. If the flag is " +
+				"not given, the current setting is kept",
 		},
 	},
 	Action: setParams,
 }
 
 func setParams(ctx context.Context, cmd *cli.Command) error {
+	// A boolean flag takes its value only after "=". With a space, as in
+	// "--fast false", the flag is true and its value ends up here.
+	if cmd.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q, use --flag=value "+
+			"to set the value of a boolean flag",
+			cmd.Args().First())
+	}
+
+	// The asset ID only selects the asset that the other asset flags apply
+	// to. Without them it would add an entry with empty parameters.
+	if cmd.IsSet("asset_id") && !cmd.IsSet("asset_easyautoloop") &&
+		!cmd.IsSet("asset_localbalance") {
+
+		return fmt.Errorf("asset_id must be used with " +
+			"asset_easyautoloop or asset_localbalance")
+	}
+
 	client, cleanup, err := getClient(cmd)
 	if err != nil {
 		return err
@@ -631,7 +650,7 @@ func setParams(ctx context.Context, cmd *cli.Command) error {
 
 	// If easyatutoloop_includeallpeers is set, clear the entire exclusion
 	// list.
-	if cmd.IsSet("easyatutoloop_includeallpeers") {
+	if cmd.Bool("easyatutoloop_includeallpeers") {
 		if cmd.IsSet("easyautoloop_excludepeer") {
 			return fmt.Errorf("easyatutoloop_includeallpeers " +
 				"cannot be used with " +
@@ -683,7 +702,8 @@ func setParams(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if cmd.IsSet("fast") {
-		params.FastSwapPublication = true
+		params.FastSwapPublication = cmd.Bool("fast")
+		flagSet = true
 	}
 
 	if !flagSet {

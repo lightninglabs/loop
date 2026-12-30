@@ -31,7 +31,7 @@ func validateRouteHints(cmd *cli.Command) ([]*swapserverrpc.RouteHint, error) {
 	var hints []*swapserverrpc.RouteHint
 
 	if cmd.IsSet(routeHintsFlag.Name) {
-		if cmd.IsSet(privateFlag.Name) {
+		if cmd.Bool(privateFlag.Name) {
 			return nil, fmt.Errorf(
 				"private and route_hints both set",
 			)
